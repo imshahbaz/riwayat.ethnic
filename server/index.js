@@ -14,6 +14,8 @@ import {productSchema,checkoutSchema,calculateOrder,transitions,orderUpdateSchem
 import {mountCustomerRoutes,normalizeEmail,guestCookieName,guestCookieOptions,readGuestToken,newGuestToken,guestTokenHash} from './customer.js';
 import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './categories.js';
 import {validateWebP,MAX_WEBP_BYTES} from './webp.js';
+import {createEmailProvider,DemoEmailProvider} from './email.js';
+import {createEmailVerification} from './email-verification.js';
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -38,7 +40,9 @@ const limiter=(max,windowMs)=>rateLimit({max,windowMs,standardHeaders:true,legac
 function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'riwayat'});if(t.role!=='admin')throw Error();next();}catch{return res.status(401).json({error:'Sign in as admin.'});}}
 const fail=(res,message,status=400)=>res.status(status).json({error:message});
 mountCategoryRoutes(app,{repo,admin,fail,catalogWrite});
-const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limiter,fail});
+const emailProvider=createEmailProvider(env,{demo});
+const verification=createEmailVerification({repo,secret:env.JWT_SECRET,provider:emailProvider,demo:emailProvider instanceof DemoEmailProvider});
+const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limiter,fail,verification});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});

@@ -2,6 +2,7 @@ import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import jwt from 'jsonwebtoken';
 import {z} from 'zod';
+import {VerificationError} from './email-verification.js';
 
 const derive=promisify(scrypt);
 const scryptOptions={N:32768,r:8,p:3,maxmem:48*1024*1024};
@@ -39,16 +40,17 @@ export const customerOrder=o=>({
  subtotalPaise:o.subtotalPaise,shippingPaise:o.shippingPaise,totalPaise:o.totalPaise
 });
 
-export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
- const sessionCookie='riwayat_customer';
+export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verification}){
+ const sessionCookie='riwayat_customer',verificationCookie='riwayat_verify';
+ const verificationCookieOptions={...cookie,maxAge:60*60*1000};
  const options={algorithms:['HS256'],issuer:'riwayat',audience:'customer'};
  const customerCookie={...cookie,maxAge:7*24*60*60*1000};
- const issue=(res,c)=>res.cookie(sessionCookie,jwt.sign({role:'customer'},secret,{algorithm:'HS256',issuer:'riwayat',audience:'customer',subject:c._id,expiresIn:'7d'}),customerCookie);
+ const issue=(res,c)=>res.cookie(sessionCookie,jwt.sign({role:'customer',emailVerified:true},secret,{algorithm:'HS256',issuer:'riwayat',audience:'customer',subject:c._id,expiresIn:'7d'}),customerCookie);
  async function getCustomer(req){
   let token;
   try{token=jwt.verify(req.cookies[sessionCookie]||'',secret,options);}catch{return null;}
-  if(token.role!=='customer'||typeof token.sub!=='string'||! /^[a-f0-9]{64}$/.test(token.sub))return null;
-  return await repo.get('customers',token.sub);
+  if(token.role!=='customer'||token.emailVerified!==true||typeof token.sub!=='string'||! /^[a-f0-9]{64}$/.test(token.sub))return null;
+  const record=await repo.get('customers',token.sub);return record?.emailVerifiedAt?record:null;
  }
  async function requireCustomer(req,res,next){
   const c=await getCustomer(req);
@@ -56,38 +58,58 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
   req.customer=c;next();
  }
 
- async function linkBrowserOrders(req,record){
-  const token=readGuestToken(req);
-  if(token)await repo.claimBrowserOrders(record._id,record.email,guestTokenHash(token));
+ // Claim only unassigned orders after verified email ownership, including prior browsers.
+ async function linkAfterAuth(record){
+  try{await repo.claimVerifiedOrders(record._id,record.email);}catch{console.error('Unable to link verified guest orders');}
  }
- // Do not block account access if the optional linking operation fails.
- async function linkAfterAuth(req,record){
-  try{await linkBrowserOrders(req,record);}catch{console.error('Unable to link browser guest orders');}
- }
- const authLimit=limiter(8,15*60*1000);
- app.post('/api/customer/register',authLimit,async(req,res)=>{
-  const p=registerSchema.parse(req.body);
-  const record={_id:customerKey(p.email),name:p.name,email:p.email,passwordHash:await hashPassword(p.password),createdAt:new Date().toISOString()};
-  try{await repo.insert('customers',record);}
-  catch(e){if(e.code===11000)return fail(res,'An account with this email already exists. Please sign in to continue.',409);throw e;}
-  await linkAfterAuth(req,record);
-  issue(res,record).status(201).json({customer:safeCustomer(record)});
- });
- app.post('/api/customer/login',authLimit,async(req,res)=>{
+ const authLimit=limiter(12,15*60*1000);
+ const verificationLimit=limiter(30,15*60*1000);
+ const handleVerification=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(e instanceof VerificationError)return fail(res,e.message,e.status);throw e;}};
+ const pending=(res,result)=>res.cookie(verificationCookie,result.token,verificationCookieOptions).status(202).json(result.verification);
+ app.post('/api/customer/register',authLimit,handleVerification(async(req,res)=>{
+  const p=registerSchema.parse(req.body),id=customerKey(p.email);
+  if(await repo.get('customers',id))return fail(res,'An account with this email already exists. Please sign in to continue.',409);
+  const passwordHash=await hashPassword(p.password);
+  return pending(res,await verification.start(id,{flow:'register',email:p.email,name:p.name,passwordHash}));
+ }));
+ app.post('/api/customer/login',authLimit,handleVerification(async(req,res)=>{
   const p=loginSchema.parse(req.body);
   const record=await repo.get('customers',customerKey(p.email));
   const matches=await verifyPassword(p.password,record?.passwordHash);
   if(!record||!matches)return fail(res,'Invalid email or password.',401);
-  await linkAfterAuth(req,record);
+  if(!record.emailVerifiedAt)return pending(res,await verification.start(record._id,{flow:'legacy',email:record.email,name:record.name,passwordHash:record.passwordHash}));
+  await linkAfterAuth(record);
   issue(res,record).json({customer:safeCustomer(record)});
- });
- app.post('/api/customer/logout',(_,res)=>res.clearCookie(sessionCookie,{...customerCookie,maxAge:undefined}).json({ok:true}));
+ }));
+ app.get('/api/customer/verification',async(req,res)=>res.json({verification:await verification.pending(req.cookies[verificationCookie])}));
+ app.post('/api/customer/verification/resend',verificationLimit,handleVerification(async(req,res)=>{
+  return pending(res,await verification.resend(req.cookies[verificationCookie]));
+ }));
+ app.post('/api/customer/verification/cancel',(_,res)=>res.clearCookie(verificationCookie,{...verificationCookieOptions,maxAge:undefined}).json({ok:true}));
+ app.post('/api/customer/verification/verify',verificationLimit,handleVerification(async(req,res)=>{
+  const {code}=z.object({code:z.string().regex(/^\d{6}$/,'Enter the 6-digit verification code.')}).parse(req.body);
+  const challenge=await verification.verify(req.cookies[verificationCookie],code);
+  const verifiedAt=new Date().toISOString();
+  let record;
+  if(challenge.flow==='register'){
+   record={_id:challenge._id,name:challenge.name,email:challenge.email,passwordHash:challenge.passwordHash,createdAt:verifiedAt,emailVerifiedAt:verifiedAt};
+   try{await repo.insert('customers',record);}catch(e){if(e.code===11000)return fail(res,'An account with this email already exists. Please sign in to continue.',409);throw e;}
+  }else{
+   record=await repo.markEmailVerified(challenge._id,challenge.passwordHash,verifiedAt);
+   if(!record?.emailVerifiedAt)return fail(res,'Account changed. Please sign in again.',409);
+  }
+  await linkAfterAuth(record);
+  res.clearCookie(verificationCookie,{...verificationCookieOptions,maxAge:undefined});
+  issue(res,record).json({customer:safeCustomer(record)});
+ }));
+ app.post('/api/customer/logout',(_,res)=>res.clearCookie(verificationCookie,{...verificationCookieOptions,maxAge:undefined}).clearCookie(sessionCookie,{...customerCookie,maxAge:undefined}).json({ok:true}));
  app.get('/api/customer/session',async(req,res)=>{
   const c=await getCustomer(req);res.json({customer:c?safeCustomer(c):null});
  });
  app.get('/api/customer/orders',requireCustomer,async(req,res)=>{
   const page=z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
   const limit=20;
+  await linkAfterAuth(req.customer);
   const orders=await repo.listOrdersByCustomer(req.customer._id,(page-1)*limit,limit+1);
   res.json({orders:orders.slice(0,limit).map(customerOrder),page,hasMore:orders.length>limit});
  });

@@ -30,7 +30,13 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 
 The application is under active development. The repository contains the storefront, backend API, and automated tests.
 
-Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. Signed-in orders are attached to the account; guest orders require the order reference, checkout email and phone. New guest orders are linked automatically on registration or sign-in in the same browser when the email matches and its private checkout cookie is present. Older orders or orders from another browser can be linked using their reference and checkout phone number, with the matching account email. Email alone never grants access to guest orders. Customer accounts currently use email and password, without email verification or self-service password recovery.
+Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. New customers verify their email before the account is created, and existing unverified customers verify on their next sign-in. After verification, matching unassigned guest orders are automatically linked to the account, including orders from other browsers. Unclaimed guest orders still support tracking by reference, checkout email and phone. Existing account-owned orders are preserved. Self-service password recovery is not yet implemented.
+
+### Email verification
+
+The email delivery strategy is selected by `EMAIL_PROVIDER`. In local demo mode, the default provider sends no email and uses code `123456` only. Outside demo mode the default is Brevo; the demo provider is rejected. For Brevo, configure `BREVO_API_KEY`, `EMAIL_FROM` (a verified sender address), and optionally `EMAIL_FROM_NAME` in your private environment. No secrets belong in the repository. Add future providers by implementing the same `send({to,subject,text})` method in `server/email.js` and registering them in the factory.
+
+OTP challenges are persisted in `email_verifications` with keyed code hashes, browser-bound verification tokens, expiration, single-use consumption, a 60-second resend cooldown, five attempts per code and five sends per hour per email. Verified sessions use HTTP-only cookies, and older sessions must sign in again.
 
 Admin order status progresses from awaiting payment → confirmed (payment received and verified) → shipped → delivered. Shipped orders require a courier name and tracking ID; both are saved with the order and shown to customers. Existing free-text tracking details remain available, and older shipped orders can still be marked delivered. Stock adjustments remain manual.
 

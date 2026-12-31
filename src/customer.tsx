@@ -7,18 +7,31 @@ type CustomerOrder={
  lines:{name:string;size:string;quantity:number;unitPricePaise:number;image?:string}[];
  subtotalPaise:number;shippingPaise:number;totalPaise:number;
 };
+type Verification={verificationRequired:true;email:string;expiresIn:number;resendIn:number;demoOtp:boolean};
+type AuthResult={customer:Customer}|Verification;
 type OrdersPage={orders:CustomerOrder[];page:number;hasMore:boolean};
 const stateLabels:Record<string,string>={pending_payment:'Awaiting payment',confirmed:'Payment confirmed',shipped:'Shipped',completed:'Delivered',cancelled:'Cancelled'};
 const steps=['pending_payment','confirmed','shipped','completed'];
 const date=(s:string)=>new Date(s).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
 
 export function Account({customer,onChange,returnToCheckout=false}:{customer:Customer|null|undefined;onChange:(c:Customer|null)=>void;returnToCheckout?:boolean}){
- const [register,setRegister]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [register,setRegister]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[verification,setVerification]=useState<Verification|null>(null),[code,setCode]=useState(''),[resendAt,setResendAt]=useState(0),[expiresAt,setExpiresAt]=useState(0),[now,setNow]=useState(Date.now());
+ function showVerification(v:Verification){const time=Date.now();setVerification(v);setCode('');setNow(time);setResendAt(time+v.resendIn*1000);setExpiresAt(time+v.expiresIn*1000)}
+ useEffect(()=>{if(customer!==null)return;let active=true;api<{verification:Verification|null}>('/customer/verification').then(r=>{if(active&&r.verification)showVerification(r.verification)}).catch(()=>{});return()=>{active=false}},[customer]);
+ useEffect(()=>{if(!verification)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[verification]);
+ const resendSeconds=Math.max(0,Math.ceil((resendAt-now)/1000)),expiresSeconds=Math.max(0,Math.ceil((expiresAt-now)/1000));
+ function signedIn(c:Customer){setVerification(null);setCode('');onChange(c);if(returnToCheckout)location.hash='/checkout'}
+ async function verify(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();setBusy(true);setError('');
+  try{const {customer:c}=await api<{customer:Customer}>('/customer/verification/verify',json('POST',{code}));signedIn(c)}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ async function resend(){setBusy(true);setError('');try{showVerification(await api<Verification>('/customer/verification/resend',json('POST',{})))}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ async function cancelVerification(){setBusy(true);setError('');try{await api('/customer/verification/cancel',json('POST',{}));setVerification(null);setCode('')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');
   try{
-   const {customer:c}=await api<{customer:Customer}>('/customer/'+(register?'register':'login'),json('POST',Object.fromEntries(new FormData(e.currentTarget))));
-   onChange(c);if(returnToCheckout)location.hash='/checkout';
+   const result=await api<AuthResult>('/customer/'+(register?'register':'login'),json('POST',Object.fromEntries(new FormData(e.currentTarget))));
+   if('verificationRequired' in result)showVerification(result);else signedIn(result.customer);
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  async function logout(){
@@ -34,6 +47,17 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
    <p>View your order history and delivery updates.</p>
    <div className="customer-actions"><a className="btn" href="#/orders">My orders →</a>{returnToCheckout&&<a className="text-link" href="#/checkout">Back to checkout</a>}<button type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</button></div>
    {error&&<p role="alert" className="error">{error}</p>}
+  </div>:verification?<div className="account-panel verification-panel">
+   <h2>Verify your email</h2>
+   <p>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</p>
+   {verification.demoOtp&&<p className="notice">Demo verification code: <strong>123456</strong>. No email is sent.</p>}
+   <form className="form" onSubmit={verify}>
+    <label>Verification code<input className="otp-input" autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} placeholder="000000"/></label>
+    <p className="muted">{expiresSeconds? 'Code expires in '+Math.floor(expiresSeconds/60)+':'+String(expiresSeconds%60).padStart(2,'0'):'Code expired. Request a new one.'}</p>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <button className="btn" disabled={busy||code.length!==6||!expiresSeconds}>{busy?'Please wait…':'Verify email →'}</button>
+   </form>
+   <div className="customer-actions"><button type="button" disabled={busy||resendSeconds>0} onClick={resend}>{resendSeconds?'Resend code in '+resendSeconds+'s':'Resend code'}</button><button type="button" disabled={busy} onClick={cancelVerification}>Use a different email</button></div>
   </div>:<div className="account-panel">
    <div className="account-tabs" aria-label="Account access">
     <button type="button" className={!register?'active':''} aria-pressed={!register} disabled={busy} onClick={()=>{setRegister(false);setError('')}}>Sign in</button>

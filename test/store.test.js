@@ -10,8 +10,10 @@ import {customerOrder} from '../server/customer.js';
 import {makeRepository} from '../server/repository.js';
 import {migrateCategories} from '../server/categories.js';
 const port=39177,base='http://127.0.0.1:'+port;let child,dir,cookie,guestOrderId;
-async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:typeof auth==='string'?auth:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};}
-before(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'riwayat-test-'));child=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'development',DEMO_MODE:'true',PORT:String(port),PUBLIC_ORIGIN:base,ADMIN_EMAIL:'test@example.com',ADMIN_PASSWORD:'test-password-unique-123',JWT_SECRET:'test-only-long-secret-not-production-1234',SHIPPING_PAISE:'9900',UPLOAD_DIR:dir,SMTP_HOST:''},stdio:'inherit'});for(let i=0;i<60;i++){try{if((await call('/health')).status===200)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('Server did not start');});
+async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:typeof auth==='string'?auth:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie'),cookies:r.headers.getSetCookie()};}
+const cookieNamed=(response,name)=>response.cookies.find(c=>c.startsWith(name+'='))?.split(';')[0];
+const verifyCode=(response,code='123456')=>call('/customer/verification/verify','POST',{code},cookieNamed(response,'riwayat_verify'));
+before(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'riwayat-test-'));child=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'development',DEMO_MODE:'true',PORT:String(port),PUBLIC_ORIGIN:base,ADMIN_EMAIL:'test@example.com',ADMIN_PASSWORD:'test-password-unique-123',JWT_SECRET:'test-only-long-secret-not-production-1234',SHIPPING_PAISE:'9900',UPLOAD_DIR:dir,SMTP_HOST:'',EMAIL_PROVIDER:'demo'},stdio:'inherit'});for(let i=0;i<60;i++){try{if((await call('/health')).status===200)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('Server did not start');});
 after(async()=>{child?.kill();await rm(dir,{recursive:true,force:true});});
 test('guest checkout: server pricing, idempotency, payment verification and shipping validation',async()=>{
  const {data:p}=await call('/products');assert.equal(p.length,3);const product=p[0];const item={productId:product._id,size:product.variants[0].size,quantity:2,pricePaise:1};
@@ -56,12 +58,29 @@ test('customer registration, login, guest tracking and isolated order history',a
  const buyer={name:'Test Customer',email:'testbuyer@example.com',password:'unique-test-password'};
  const second={name:'Second Customer',email:'otherbuyer@example.com',password:'another-test-password'};
  const reg=await call('/customer/register','POST',{...buyer,email:'TestBuyer@EXAMPLE.COM'});
- assert.equal(reg.status,201);assert.deepEqual(reg.data.customer,{name:buyer.name,email:buyer.email});
- assert.ok(reg.cookie.includes('HttpOnly'));assert.ok(reg.cookie.includes('SameSite=Strict'));
- const firstCookie=reg.cookie.split(';')[0];
+ assert.equal(reg.status,202);assert.equal(reg.data.email,buyer.email);assert.equal(reg.data.demoOtp,true);assert.equal(reg.data.customer,undefined);
+ const pendingCookie=cookieNamed(reg,'riwayat_verify');assert.ok(pendingCookie);assert.ok(reg.cookie.includes('HttpOnly'));assert.ok(reg.cookie.includes('SameSite=Strict'));
+ assert.equal((await call('/customer/session','GET',undefined,pendingCookie)).data.customer,null);
+ assert.equal((await call('/customer/orders','GET',undefined,pendingCookie)).status,401);
+ assert.equal((await call('/customer/verification')).data.verification,null);
+ assert.equal((await call('/customer/verification','GET',undefined,pendingCookie)).data.verification.email,buyer.email);
+ assert.equal((await call('/customer/verification/verify','POST',{code:'123456'})).status,401);
+ assert.equal((await verifyCode(reg,'999999')).status,400);
+ assert.equal((await call('/customer/verification/resend','POST',{},pendingCookie)).status,429);
+ // A pending registration cannot claim guest orders or open a session.
+ const proof={orderId:guestOrderId,email:buyer.email,phone:'9876543210'};
+ const guest=await call('/orders/track','POST',proof);
+ assert.equal(guest.status,200);assert.equal(guest.data.status,'shipped');assert.equal(guest.data.courierName,'Test Courier');assert.equal(guest.data.trackingId,'TEST-123');
+ assert.equal(guest.data.customer,undefined);assert.equal(guest.data.requestHash,undefined);
+ assert.equal((await call('/orders/track','POST',{...proof,email:second.email})).status,404);
+ assert.equal((await call('/orders/track','POST',{...proof,phone:'9876543211'})).status,404);
+ const verified=await verifyCode(reg);assert.equal(verified.status,200);assert.deepEqual(verified.data.customer,{name:buyer.name,email:buyer.email});
+ const firstCookie=cookieNamed(verified,'riwayat_customer');assert.ok(firstCookie);
+ assert.equal((await verifyCode(reg)).status,401);
  assert.equal((await call('/customer/register','POST',buyer)).status,409);
- const other=await call('/customer/register','POST',second);assert.equal(other.status,201);
- const secondCookie=other.cookie.split(';')[0];
+ const other=await call('/customer/register','POST',second);assert.equal(other.status,202);
+ const otherVerified=await verifyCode(other);assert.equal(otherVerified.status,200);
+ const secondCookie=cookieNamed(otherVerified,'riwayat_customer');
  assert.equal((await call('/customer/login','POST',{email:buyer.email,password:'wrong-password'})).status,401);
  const login=await call('/customer/login','POST',{email:'TESTBUYER@example.com',password:buyer.password});
  assert.equal(login.status,200);assert.deepEqual(login.data.customer,{name:buyer.name,email:buyer.email});
@@ -70,16 +89,10 @@ test('customer registration, login, guest tracking and isolated order history',a
  assert.equal((await call('/customer/orders')).status,401);
  assert.equal((await call('/customer/orders','GET',undefined,true)).status,401);
  assert.equal((await call('/admin/orders','GET',undefined,firstCookie)).status,401);
-
- // Registering an unverified email must never claim an existing guest order.
- assert.deepEqual((await call('/customer/orders','GET',undefined,firstCookie)).data.orders,[]);
- assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,firstCookie)).status,404);
- const proof={orderId:guestOrderId,email:buyer.email,phone:'9876543210'};
- const guest=await call('/orders/track','POST',proof);
- assert.equal(guest.status,200);assert.equal(guest.data.status,'shipped');assert.equal(guest.data.courierName,'Test Courier');assert.equal(guest.data.trackingId,'TEST-123');
- assert.equal(guest.data.customer,undefined);assert.equal(guest.data.requestHash,undefined);
- assert.equal((await call('/orders/track','POST',{...proof,email:second.email})).status,404);
- assert.equal((await call('/orders/track','POST',{...proof,phone:'9876543211'})).status,404);
+ // Verification links historical orders even without the original guest cookie.
+ assert.deepEqual((await call('/customer/orders','GET',undefined,firstCookie)).data.orders.map(o=>o.orderId),[guestOrderId]);
+ assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,secondCookie)).status,404);
+ assert.equal((await call('/orders/track','POST',proof)).status,404);
 
  const product=(await call('/products')).data[0];
  const order={customer:{name:buyer.name,email:buyer.email,phone:proof.phone,address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID(),accountCheckout:true};
@@ -89,7 +102,7 @@ test('customer registration, login, guest tracking and isolated order history',a
  assert.equal((await call('/orders','POST',order,firstCookie)).status,200);
  assert.equal((await call('/orders','POST',{...order,accountCheckout:false})).status,409);
  const own=await call('/customer/orders','GET',undefined,firstCookie);
- assert.equal(own.status,200);assert.equal(own.data.orders.length,1);assert.equal(own.data.orders[0].orderId,placed.data.orderId);
+ assert.equal(own.status,200);assert.equal(own.data.orders.length,2);assert.ok(own.data.orders.some(o=>o.orderId===placed.data.orderId));
  assert.equal(own.data.orders[0].customer,undefined);assert.equal(own.data.orders[0].customerId,undefined);
  assert.equal(own.data.hasMore,false);
  assert.deepEqual((await call('/customer/orders?page=2','GET',undefined,firstCookie)).data.orders,[]);
@@ -119,7 +132,7 @@ test('customer registration, login, guest tracking and isolated order history',a
  assert.equal(logout.status,200);assert.ok(logout.cookie.includes('riwayat_customer=;'));assert.ok(logout.cookie.includes('Expires='));
 });
 
-test('guest checkout automatically links only same-browser orders with matching email',async()=>{
+test('verified emails link matching guest orders regardless of browser',async()=>{
  const email='browserbuyer@example.com';
  const product=(await call('/products')).data[0];
  const makeOrder=(email)=>({customer:{name:'Browser Customer',email,phone:'9876543210',address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID()});
@@ -130,8 +143,9 @@ test('guest checkout automatically links only same-browser orders with matching 
  const different=await call('/orders','POST',makeOrder('otherbuyer@example.com'),browserCookie);
  assert.equal(different.status,201);
  const register=await call('/customer/register','POST',{name:'Browser Customer',email,password:'unique-test-password'},browserCookie);
- assert.equal(register.status,201);
- const browserAccount=register.cookie.split(';')[0];
+ assert.equal(register.status,202);
+ const verified=await verifyCode(register);assert.equal(verified.status,200);
+ const browserAccount=cookieNamed(verified,'riwayat_customer');
  const own=(await call('/customer/orders','GET',undefined,browserAccount)).data.orders;
  assert.deepEqual(own.map(o=>o.orderId),[guest.data.orderId]);
  assert.equal((await call('/customer/orders/'+different.data.orderId,'GET',undefined,browserAccount)).status,404);
