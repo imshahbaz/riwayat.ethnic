@@ -6,6 +6,8 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {calculateOrder} from '../server/domain.js';
+import {makeRepository} from '../server/repository.js';
+import {migrateCategories} from '../server/categories.js';
 const port=39177,base='http://127.0.0.1:'+port;let child,dir,cookie,guestOrderId;
 async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:typeof auth==='string'?auth:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};}
 before(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'riwayat-test-'));child=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'development',DEMO_MODE:'true',PORT:String(port),PUBLIC_ORIGIN:base,ADMIN_EMAIL:'test@example.com',ADMIN_PASSWORD:'test-password-unique-123',JWT_SECRET:'test-only-long-secret-not-production-1234',SHIPPING_PAISE:'9900',UPLOAD_DIR:dir,SMTP_HOST:''},stdio:'inherit'});for(let i=0;i<60;i++){try{if((await call('/health')).status===200)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('Server did not start');});
@@ -118,4 +120,66 @@ test('guest checkout automatically links only same-browser orders with matching 
  assert.equal((await call('/customer/orders/'+guest.data.orderId,'GET',undefined,otherAccount)).status,404);
  const admin=(await call('/admin/orders','GET',undefined,true)).data;
  assert.ok(admin.every(o=>o.guestKey===undefined&&o.guestEmail===undefined));
+});
+
+
+test('category migration retains legacy product references and never recreates deleted defaults',async()=>{
+ const repo=await makeRepository({demo:true});
+ await repo.insert('products',{_id:'legacy-product',category:'open-jodhpuri',active:true});
+ await migrateCategories(repo);await migrateCategories(repo);
+ assert.equal((await repo.list('categories')).length,3);
+ assert.equal((await repo.get('products','legacy-product')).category,'open-jodhpuri');
+ assert.equal((await repo.get('categories','open-jodhpuri')).name,'Open Jodhpuri');
+ await repo.update('categories','open-jodhpuri',0,{name:'Renamed',slug:'royal-jodhpuri'});
+ await repo.remove('categories','celebrity-inspired',0);
+ await migrateCategories(repo);
+ assert.equal((await repo.list('categories')).length,2);
+ assert.equal((await repo.get('categories','open-jodhpuri')).slug,'royal-jodhpuri');
+ assert.equal(await repo.get('categories','celebrity-inspired'),null);
+});
+
+test('admin categories: CRUD, slug uniqueness, version checks, product visibility and deletion protection',async()=>{
+ const defaults=(await call('/categories')).data;
+ assert.deepEqual(defaults.map(c=>c.slug),['open-jodhpuri','indo-western','celebrity-inspired']);
+ const value={name:'Wedding Wear',slug:'wedding-wear',description:'Wedding collection',image:'/images/open-jodhpuri.webp',active:true,displayOrder:1};
+ assert.equal((await call('/admin/categories')).status,401);
+ assert.equal((await call('/admin/categories','POST',value)).status,401);
+ assert.equal((await call('/admin/categories/open-jodhpuri','PUT',{...value,version:0})).status,401);
+ assert.equal((await call('/admin/categories/open-jodhpuri','DELETE',{version:0})).status,401);
+ assert.equal((await call('/admin/categories','POST',{...value,slug:'Bad Slug'},true)).status,400);
+ assert.equal((await call('/admin/categories','POST',{...value,image:'javascript:alert(1)'},true)).status,400);
+ assert.equal((await call('/admin/categories','POST',{...value,displayOrder:-1},true)).status,400);
+ const creates=await Promise.all([call('/admin/categories','POST',value,true),call('/admin/categories','POST',value,true)]);
+ assert.deepEqual(creates.map(r=>r.status).sort(),[201,409]);
+ const created=creates.find(r=>r.status===201).data;
+ const catPath='/admin/categories/'+created._id;
+ const editable=(await call('/admin/categories','GET',undefined,true)).data;
+ assert.equal(editable[0]._id,created._id);assert.equal(editable[0].version,0);
+ assert.equal((await call('/categories')).data[0].slug,value.slug);
+ const publicCat=(await call('/categories')).data[0];assert.equal(publicCat.version,undefined);
+ assert.equal((await call(catPath,'PUT',{...value,slug:'open-jodhpuri',version:0},true)).status,409);
+ const product={name:'Wedding jacket',category:created._id,description:'Test wedding outfit',pricePaise:350000,images:['/images/open-jodhpuri.webp'],variants:[{size:'40',stock:3}],active:true};
+ assert.equal((await call('/admin/products','POST',{...product,category:'does-not-exist'},true)).status,400);
+ const added=await call('/admin/products','POST',product,true);assert.equal(added.status,201);
+ assert.equal((await call('/admin/products/'+added.data._id,'PUT',{...product,category:'unknown',version:0},true)).status,400);
+ assert.equal((await call(catPath,'DELETE',{version:0},true)).status,409);
+ // An edited slug never changes the stable product/category relationship.
+ const edited=await call(catPath,'PUT',{...value,slug:'royal-wedding',name:'Royal Wedding',version:0},true);
+ assert.equal(edited.status,200);assert.equal(edited.data._id,created._id);
+ assert.equal((await call('/products')).data.find(p=>p._id===added.data._id).category,created._id);
+ assert.equal((await call(catPath,'PUT',{...value,version:0},true)).status,409);
+ const hidden=await call(catPath,'PUT',{...value,slug:'royal-wedding',active:false,version:1},true);assert.equal(hidden.status,200);
+ assert.ok(!(await call('/categories')).data.some(c=>c._id===created._id));
+ assert.ok(!(await call('/products')).data.some(p=>p._id===added.data._id));
+ assert.ok((await call('/admin/products','GET',undefined,true)).data.some(p=>p._id===added.data._id));
+ const order={customer:{name:'Test Customer',email:'testbuyer@example.com',phone:'9876543210',address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:added.data._id,size:'40',quantity:1}],requestId:randomUUID()};
+ assert.equal((await call('/orders','POST',order)).status,409);
+ // Hidden products still protect their category from deletion.
+ assert.equal((await call('/admin/products/'+added.data._id,'PUT',{...product,active:false,version:0},true)).status,200);
+ assert.equal((await call(catPath,'DELETE',{version:2},true)).status,409);
+ assert.equal((await call('/admin/products/'+added.data._id,'PUT',{...product,category:'open-jodhpuri',version:1},true)).status,200);
+ assert.equal((await call(catPath,'DELETE',{version:1},true)).status,409);
+ assert.equal((await call(catPath,'DELETE',{version:2},true)).status,200);
+ assert.ok(!(await call('/admin/categories','GET',undefined,true)).data.some(c=>c._id===created._id));
+ assert.equal((await call('/products')).data.find(p=>p._id===added.data._id).category,'open-jodhpuri');
 });

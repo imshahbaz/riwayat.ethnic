@@ -12,6 +12,7 @@ import {z} from 'zod';
 import {makeRepository} from './repository.js';
 import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.js';
 import {mountCustomerRoutes,normalizeEmail,guestCookieName,guestCookieOptions,readGuestToken,newGuestToken,guestTokenHash} from './customer.js';
+import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './categories.js';
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -22,6 +23,8 @@ const whatsapp=(env.WHATSAPP_NUMBER||'').replace(/\D/g,'');if(prod&&!/^91[6-9]\d
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uploadDir=path.resolve(env.UPLOAD_DIR||path.join(root,'uploads'));await mkdir(uploadDir,{recursive:true});
 const repo=await makeRepository({demo,uri:env.MONGO_URI,dbName:env.MONGO_DB||'riwayat'});
+await migrateCategories(repo);
+const catalogWrite=createCatalogWrite();
 const app=express();if(prod)app.set('trust proxy',1);
 app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{imgSrc:["'self'","https:","data:"],upgradeInsecureRequests:prod?[]:null}}}));
@@ -33,12 +36,13 @@ const cookie={httpOnly:true,secure:prod,sameSite:'strict',path:'/',maxAge:8*60*6
 const limiter=(max,windowMs)=>rateLimit({max,windowMs,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Try again later.'}});
 function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'riwayat'});if(t.role!=='admin')throw Error();next();}catch{return res.status(401).json({error:'Sign in as admin.'});}}
 const fail=(res,message,status=400)=>res.status(status).json({error:message});
+mountCategoryRoutes(app,{repo,admin,fail,catalogWrite});
 const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limiter,fail});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});
 app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
-app.get('/api/products',async(_,res)=>res.json((await repo.list('products')).filter(p=>p.active).map(publicProduct)));
+app.get('/api/products',async(_,res)=>res.json((await activeProducts(repo)).map(publicProduct)));
 app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
  const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
  const {customer,items,requestId,accountCheckout}=parsed.data;
@@ -52,7 +56,7 @@ app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
  const sameRequest=o=>o.requestHash===requestHash&&(o.customerId||null)===(customerId||null);
  const receipt=o=>({orderId:o._id,status:o.status,totalPaise:o.totalPaise});
  if(existing)return sameRequest(existing)?res.json(receipt(existing)):fail(res,'Order request already used.',409);
- let totals;try{totals=calculateOrder(items,await repo.list('products'),shippingPaise);}catch(e){return fail(res,e.message,409);}
+ let totals;try{totals=calculateOrder(items,await activeProducts(repo),shippingPaise);}catch(e){return fail(res,e.message,409);}
  const guestToken=customerId?null:(readGuestToken(req)||newGuestToken());
  const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{guestKey:guestTokenHash(guestToken),guestEmail:normalizeEmail(customer.email)}),...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
  try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
@@ -64,8 +68,8 @@ app.post('/api/admin/login',limiter(6,15*60*1000),(req,res)=>{const schema=z.obj
 app.post('/api/admin/logout',(_,res)=>res.clearCookie('riwayat_admin',{...cookie,maxAge:undefined}).json({ok:true}));
 app.get('/api/admin/session',admin,(_,res)=>res.json({ok:true}));
 app.get('/api/admin/products',admin,async(_,res)=>res.json(await repo.list('products')));
-app.post('/api/admin/products',admin,async(req,res)=>{const p=productSchema.parse(req.body);res.status(201).json(await repo.insert('products',{...p,_id:randomUUID(),version:0,createdAt:new Date().toISOString()}));});
-app.put('/api/admin/products/:id',admin,async(req,res)=>{const p=productSchema.parse(req.body);const version=z.number().int().min(0).parse(req.body.version);const updated=await repo.update('products',req.params.id,version,p);if(!updated)return fail(res,'Product was modified. Reload and try again.',409);res.json(updated);});
+app.post('/api/admin/products',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');res.status(201).json(await repo.insert('products',{...p,_id:randomUUID(),version:0,createdAt:new Date().toISOString()}));}));
+app.put('/api/admin/products/:id',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);const version=z.number().int().min(0).parse(req.body.version);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');const updated=await repo.update('products',req.params.id,version,p);if(!updated)return fail(res,'Product was modified. Reload and try again.',409);res.json(updated);}));
 app.post('/api/admin/uploads',admin,express.raw({type:['image/jpeg','image/png','image/webp'],limit:'2mb'}),async(req,res)=>{
  const b=req.body;if(!Buffer.isBuffer(b))return fail(res,'Upload JPEG, PNG or WebP under 2 MB.');
  let ext='';if(b.length>12&&b[0]===255&&b[1]===216&&b[2]===255)ext='jpg';else if(b.length>12&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))ext='png';else if(b.length>12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP')ext='webp';if(!ext)return fail(res,'Invalid image.');
