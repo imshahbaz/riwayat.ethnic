@@ -166,7 +166,7 @@ function SavedAddresses({defaultName}:{defaultName:string}){
     <label>City<input name="city" defaultValue={editing?.city||''} required minLength={2} maxLength={80}/></label>
     <label>State / Union territory<select name="state" defaultValue={editing?.state||''} required><option value="" disabled>Select state or union territory</option><optgroup label="States">{indianStates.map(s=><option key={s} value={s}>{s}</option>)}</optgroup><optgroup label="Union territories">{indianUnionTerritories.map(s=><option key={s} value={s}>{s}</option>)}</optgroup></select></label>
    </div>
-   <label>PIN code<input name="pin" inputMode="numeric" pattern="[0-9]{6}" defaultValue={editing?.pin||''} required/></label>
+   <label>PIN code<input name="pin" inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="Enter a valid 6-digit Indian PIN code" defaultValue={editing?.pin||''} required/></label>
    <label className="check"><input type="checkbox" name="isDefault" defaultChecked={editing?editing.isDefault:addresses.length===0}/> Set as default address</label>
    <div className="customer-actions"><button className="btn" disabled={busy}>{busy?'Saving…':'Save address'}</button><button type="button" disabled={busy} onClick={()=>{setAdding(false);setEditing(null);setError('');}}>Cancel</button></div>
   </form>}

@@ -15,3 +15,6 @@
 
 /* Saved addresses */
 .saved-addresses{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.address-list{display:grid;gap:12px;margin:14px 0}.address-card{padding:14px;border:1px solid var(--line);background:#fffdf8;display:grid;gap:10px}.address-card.check{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.address-card p{margin:4px 0 0;color:var(--muted);font-size:14px}.address-card .order-status{margin-left:8px;padding:3px 8px}
+
+/* How Orders Work accordion */
+.order-info-intro{margin-bottom:24px;color:var(--muted)}.order-steps{display:grid;gap:12px;margin-bottom:28px}.order-step{border:1px solid var(--line);background:#fffdf8}.order-step summary{padding:16px 20px;font-weight:600;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}.order-step summary::-webkit-details-marker{display:none}.order-step summary::after{content:'+';font-size:18px;color:var(--gold);font-weight:400}.order-step[open] summary::after{content:'−'}.order-step[open] summary{border-bottom:1px solid var(--line)}.order-step-body{padding:16px 20px;display:grid;gap:10px}.order-step-body ul{margin:0;padding-left:20px;display:grid;gap:6px}.order-step-body p{margin:0}.order-info-tagline{text-align:center;margin-top:8px}

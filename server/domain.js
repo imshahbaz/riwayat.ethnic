@@ -21,8 +21,8 @@ export function shippingUpdate(order,update){
  return {fields:{courierName,trackingId}};
 }
 export const safeImage=z.string().max(500).refine(s=>/^\/((images|uploads)\/[a-zA-Z0-9._-]+)$/.test(s)||/^https:\/\//i.test(s),'Use an uploaded image or HTTPS URL');
-export const productSchema=z.object({name:z.string().trim().min(2).max(120),category:categoryIdSchema,description:z.string().trim().min(1).max(3000),pricePaise:z.number().int().min(100).max(100000000),images:z.array(safeImage).min(1).max(8),variants:z.array(z.object({size:z.string().trim().min(1).max(20),stock:z.number().int().min(0).max(10000)})).min(1).max(30).refine(a=>new Set(a.map(v=>v.size.toUpperCase())).size===a.length,'Duplicate sizes'),active:z.boolean()});
-export const addressFields={name:z.string().trim().min(2).max(100),phone:z.string().regex(/^[6-9]\d{9}$/,'Enter a valid 10-digit Indian number'),address:z.string().trim().min(8).max(250),city:z.string().trim().min(2).max(80),state:z.string().trim().refine(s=>indianRegions.includes(s),'Select a valid Indian state or union territory.'),pin:z.string().regex(/^\d{6}$/,'Enter a valid 6-digit PIN code')};
+export const productSchema=z.object({name:z.string().trim().min(2).max(120),category:categoryIdSchema,description:z.string().trim().min(1).max(3000),pricePaise:z.number().int().min(100).max(100000000),images:z.array(safeImage).min(1).max(8),variants:z.array(z.object({size:z.string().trim().min(1).max(20),stock:z.number().int().min(0).max(10000).nullable()})).min(1).max(30).refine(a=>new Set(a.map(v=>v.size.toUpperCase())).size===a.length,'Duplicate sizes'),active:z.boolean()});
+export const addressFields={name:z.string().trim().min(2).max(100),phone:z.string().regex(/^[6-9]\d{9}$/,'Enter a valid 10-digit Indian number'),address:z.string().trim().min(8).max(250),city:z.string().trim().min(2).max(80),state:z.string().trim().refine(s=>indianRegions.includes(s),'Select a valid Indian state or union territory.'),pin:z.string().trim().regex(/^[1-9]\d{5}$/,'Enter a valid 6-digit Indian PIN code')};
 export const addressSchema=z.object({...addressFields,isDefault:z.boolean().optional().default(false)});
 export function addressFingerprint(a){
  const norm=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
@@ -33,7 +33,7 @@ export function calculateOrder(items,products,shippingPaise){
  const combined=new Map();
  for(const item of items){const k=JSON.stringify([item.productId,item.size]);const qty=(combined.get(k)?.quantity||0)+item.quantity;if(qty>10)throw Error('A maximum of 10 units per size is allowed.');combined.set(k,{...item,quantity:qty});}
  const lines=[...combined.values()].map(item=>{const p=products.find(p=>p._id===item.productId&&p.active);const v=p?.variants.find(v=>v.size===item.size);
- if(!p||!v||v.stock<item.quantity)throw Error('An item is unavailable in the selected size. Please update your bag.');
+ if(!p||!v||(v.stock!==null&&v.stock<item.quantity))throw Error('An item is unavailable in the selected size. Please update your bag.');
  return {productId:p._id,name:p.name,size:v.size,quantity:item.quantity,unitPricePaise:p.pricePaise,image:p.images[0]};});
  const subtotalPaise=lines.reduce((s,l)=>s+l.unitPricePaise*l.quantity,0);
  return {lines,subtotalPaise,shippingPaise,totalPaise:subtotalPaise+shippingPaise};
