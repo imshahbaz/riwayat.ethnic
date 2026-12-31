@@ -6,8 +6,8 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {calculateOrder} from '../server/domain.js';
-const port=39177,base='http://127.0.0.1:'+port;let child,dir,cookie;
-async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};}
+const port=39177,base='http://127.0.0.1:'+port;let child,dir,cookie,guestOrderId;
+async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:typeof auth==='string'?auth:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};}
 before(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'riwayat-test-'));child=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'development',DEMO_MODE:'true',PORT:String(port),PUBLIC_ORIGIN:base,ADMIN_EMAIL:'test@example.com',ADMIN_PASSWORD:'test-password-unique-123',JWT_SECRET:'test-only-long-secret-not-production-1234',SHIPPING_PAISE:'9900',UPLOAD_DIR:dir,SMTP_HOST:''},stdio:'inherit'});for(let i=0;i<60;i++){try{if((await call('/health')).status===200)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('Server did not start');});
 after(async()=>{child?.kill();await rm(dir,{recursive:true,force:true});});
 test('guest checkout: server pricing, idempotency and admin payment transition',async()=>{
@@ -21,7 +21,7 @@ test('guest checkout: server pricing, idempotency and admin payment transition',
  assert.equal((await call('/admin/orders')).status,401);
  const login=await call('/admin/login','POST',{email:'test@example.com',password:'test-password-unique-123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];assert.ok(login.cookie.includes('HttpOnly'));
  const orders=await call('/admin/orders','GET',undefined,true);assert.equal(orders.data.length,1);assert.equal(orders.data[0].customer.email,customer.email);
- const id=r.data.orderId;assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0},true)).status,400);
+ const id=r.data.orderId;guestOrderId=id;assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0},true)).status,400);
  const confirmed=await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0,paymentVerified:true},true);assert.equal(confirmed.status,200);
  assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'shipped',version:0},true)).status,409);
  assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'shipped',version:1,tracking:'TEST-123'},true)).status,200);
@@ -34,3 +34,54 @@ test('admin can create and update a product; hidden products stay private',async
  assert.ok((await call('/products')).data.find(p=>p._id===r.data._id));
 });
 test('duplicate line quantities are combined before stock checks',()=>{const id=randomUUID();assert.throws(()=>calculateOrder([{productId:id,size:'40',quantity:2},{productId:id,size:'40',quantity:2}],[{_id:id,active:true,variants:[{size:'40',stock:3}]}],0),/unavailable/);});
+
+test('customer registration, login, guest tracking and isolated order history',async()=>{
+ const buyer={name:'Test Customer',email:'testbuyer@example.com',password:'unique-test-password'};
+ const second={name:'Second Customer',email:'otherbuyer@example.com',password:'another-test-password'};
+ const reg=await call('/customer/register','POST',{...buyer,email:'TestBuyer@EXAMPLE.COM'});
+ assert.equal(reg.status,201);assert.deepEqual(reg.data.customer,{name:buyer.name,email:buyer.email});
+ assert.ok(reg.cookie.includes('HttpOnly'));assert.ok(reg.cookie.includes('SameSite=Strict'));
+ const firstCookie=reg.cookie.split(';')[0];
+ assert.equal((await call('/customer/register','POST',buyer)).status,409);
+ const other=await call('/customer/register','POST',second);assert.equal(other.status,201);
+ const secondCookie=other.cookie.split(';')[0];
+ assert.equal((await call('/customer/login','POST',{email:buyer.email,password:'wrong-password'})).status,401);
+ const login=await call('/customer/login','POST',{email:'TESTBUYER@example.com',password:buyer.password});
+ assert.equal(login.status,200);assert.deepEqual(login.data.customer,{name:buyer.name,email:buyer.email});
+ assert.equal((await call('/customer/session','GET',undefined,firstCookie)).data.customer.email,buyer.email);
+ assert.equal((await call('/customer/session')).data.customer,null);
+ assert.equal((await call('/customer/orders')).status,401);
+ assert.equal((await call('/customer/orders','GET',undefined,true)).status,401);
+ assert.equal((await call('/admin/orders','GET',undefined,firstCookie)).status,401);
+
+ // Registering an unverified email must never claim an existing guest order.
+ assert.deepEqual((await call('/customer/orders','GET',undefined,firstCookie)).data.orders,[]);
+ assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,firstCookie)).status,404);
+ const proof={orderId:guestOrderId,email:buyer.email,phone:'9876543210'};
+ const guest=await call('/orders/track','POST',proof);
+ assert.equal(guest.status,200);assert.equal(guest.data.status,'shipped');assert.equal(guest.data.tracking,'TEST-123');
+ assert.equal(guest.data.customer,undefined);assert.equal(guest.data.requestHash,undefined);
+ assert.equal((await call('/orders/track','POST',{...proof,email:second.email})).status,404);
+ assert.equal((await call('/orders/track','POST',{...proof,phone:'9876543211'})).status,404);
+
+ const product=(await call('/products')).data[0];
+ const order={customer:{name:buyer.name,email:buyer.email,phone:proof.phone,address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID(),accountCheckout:true};
+ assert.equal((await call('/orders','POST',order)).status,401);
+ assert.equal((await call('/orders','POST',{...order,customer:{...order.customer,email:second.email}},firstCookie)).status,400);
+ const placed=await call('/orders','POST',order,firstCookie);assert.equal(placed.status,201);
+ assert.equal((await call('/orders','POST',order,firstCookie)).status,200);
+ assert.equal((await call('/orders','POST',{...order,accountCheckout:false})).status,409);
+ const own=await call('/customer/orders','GET',undefined,firstCookie);
+ assert.equal(own.status,200);assert.equal(own.data.orders.length,1);assert.equal(own.data.orders[0].orderId,placed.data.orderId);
+ assert.equal(own.data.orders[0].customer,undefined);assert.equal(own.data.orders[0].customerId,undefined);
+ assert.equal(own.data.hasMore,false);
+ assert.deepEqual((await call('/customer/orders?page=2','GET',undefined,firstCookie)).data.orders,[]);
+ assert.deepEqual((await call('/customer/orders','GET',undefined,secondCookie)).data.orders,[]);
+ assert.equal((await call('/customer/orders/'+placed.data.orderId,'GET',undefined,secondCookie)).status,404);
+ assert.equal((await call('/orders/track','POST',{...proof,orderId:placed.data.orderId})).status,404);
+ const confirmed=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'confirmed',version:0,paymentVerified:true},true);assert.equal(confirmed.status,200);
+ const detail=await call('/customer/orders/'+placed.data.orderId,'GET',undefined,firstCookie);
+ assert.equal(detail.status,200);assert.equal(detail.data.status,'confirmed');assert.equal(detail.data.totalPaise,placed.data.totalPaise);
+ const logout=await call('/customer/logout','POST',{},firstCookie);
+ assert.equal(logout.status,200);assert.ok(logout.cookie.includes('riwayat_customer=;'));assert.ok(logout.cookie.includes('Expires='));
+});

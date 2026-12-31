@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
 import {makeRepository} from './repository.js';
 import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.js';
+import {mountCustomerRoutes,normalizeEmail} from './customer.js';
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -32,6 +33,7 @@ const cookie={httpOnly:true,secure:prod,sameSite:'strict',path:'/',maxAge:8*60*6
 const limiter=(max,windowMs)=>rateLimit({max,windowMs,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Try again later.'}});
 function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'riwayat'});if(t.role!=='admin')throw Error();next();}catch{return res.status(401).json({error:'Sign in as admin.'});}}
 const fail=(res,message,status=400)=>res.status(status).json({error:message});
+const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limiter,fail});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});
@@ -39,14 +41,20 @@ app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
 app.get('/api/products',async(_,res)=>res.json((await repo.list('products')).filter(p=>p.active).map(publicProduct)));
 app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
  const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
- const {customer,items,requestId}=parsed.data;
+ const {customer,items,requestId,accountCheckout}=parsed.data;
+ const account=await getCustomer(req);
+ if(accountCheckout&&!account)return fail(res,'Your session expired. Sign in again or check out as a guest.',401);
+ if(account&&normalizeEmail(customer.email)!==account.email)return fail(res,'Use your account email for signed-in checkout.');
+ const customerId=account?._id;
+ if(account)customer.email=account.email;
  const requestHash=createHash('sha256').update(JSON.stringify({customer,items})).digest('hex');
  const existing=await repo.get('orders',requestId);
+ const sameRequest=o=>o.requestHash===requestHash&&(o.customerId||null)===(customerId||null);
  const receipt=o=>({orderId:o._id,status:o.status,totalPaise:o.totalPaise});
- if(existing)return existing.requestHash===requestHash?res.json(receipt(existing)):fail(res,'Order request already used.',409);
+ if(existing)return sameRequest(existing)?res.json(receipt(existing)):fail(res,'Order request already used.',409);
  let totals;try{totals=calculateOrder(items,await repo.list('products'),shippingPaise);}catch(e){return fail(res,e.message,409);}
- const order={_id:requestId,requestHash,customer,...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
- try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&o.requestHash===requestHash?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
+ const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{}),...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
+ try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
  res.status(201).json(receipt(order));
  if(env.SMTP_HOST&&env.SMTP_FROM){const transport=nodemailer.createTransport({host:env.SMTP_HOST,port:Number(env.SMTP_PORT||587),secure:Number(env.SMTP_PORT)===465,requireTLS:Number(env.SMTP_PORT)!==465,auth:{user:env.SMTP_USER,pass:env.SMTP_PASS}});transport.sendMail({from:env.SMTP_FROM,to:env.ADMIN_EMAIL,subject:'New Riwayat order '+order._id,text:'An order is awaiting confirmation. Open the admin dashboard to review it.'}).catch(e=>console.error('Email notification failed',e.message));}
 });
