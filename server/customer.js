@@ -1,8 +1,9 @@
-import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import jwt from 'jsonwebtoken';
 import {z} from 'zod';
 import {VerificationError} from './email-verification.js';
+import {addressSchema,addressFingerprint} from './domain.js';
 
 const derive=promisify(scrypt);
 const scryptOptions={N:32768,r:8,p:3,maxmem:48*1024*1024};
@@ -105,5 +106,69 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   if(!order||order.customerId!==req.customer._id)return fail(res,'Order not found.',404);
   res.json(customerOrder(order));
  });
+ const safeAddress=a=>({_id:a._id,name:a.name,phone:a.phone,address:a.address,city:a.city,state:a.state,pin:a.pin,isDefault:!!a.isDefault,version:a.version,createdAt:a.createdAt,updatedAt:a.updatedAt});
+ app.get('/api/customer/addresses',requireCustomer,async(req,res)=>{
+  const list=await repo.listAddressesByCustomer(req.customer._id);
+  res.json({addresses:list.map(safeAddress)});
+ });
+ app.post('/api/customer/addresses',requireCustomer,async(req,res)=>{
+  const parsed=addressSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
+  const data=parsed.data;
+  const fingerprint=addressFingerprint(data);
+  if(await repo.findAddressByFingerprint(req.customer._id,fingerprint))return fail(res,'This address is already saved.',409);
+  const existing=await repo.listAddressesByCustomer(req.customer._id);
+  const isDefault=data.isDefault||existing.length===0;
+  const now=new Date().toISOString();
+  const doc={_id:randomUUID(),customerId:req.customer._id,name:data.name,phone:data.phone,address:data.address,city:data.city,state:data.state,pin:data.pin,fingerprint,isDefault,version:0,createdAt:now,updatedAt:now};
+  if(isDefault)await repo.clearDefaultAddress(req.customer._id,doc._id);
+  await repo.insert('addresses',doc);
+  res.status(201).json({address:safeAddress(doc)});
+ });
+ app.put('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
+  const id=z.string().uuid('Invalid address reference.').parse(req.params.id);
+  const existing=await repo.get('addresses',id);
+  if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
+  const parsed=addressSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
+  const version=z.number().int().min(0).parse(req.body.version);
+  const data=parsed.data;
+  const fingerprint=addressFingerprint(data);
+  const dup=await repo.findAddressByFingerprint(req.customer._id,fingerprint);
+  if(dup&&dup._id!==id)return fail(res,'This address is already saved.',409);
+  const now=new Date().toISOString();
+  if(data.isDefault)await repo.clearDefaultAddress(req.customer._id,id);
+  const updated=await repo.update('addresses',id,version,{name:data.name,phone:data.phone,address:data.address,city:data.city,state:data.state,pin:data.pin,fingerprint,isDefault:data.isDefault,updatedAt:now});
+  if(!updated)return fail(res,'Address was modified. Reload and try again.',409);
+  res.json({address:safeAddress(updated)});
+ });
+ app.post('/api/customer/addresses/:id/default',requireCustomer,async(req,res)=>{
+  const id=z.string().uuid('Invalid address reference.').parse(req.params.id);
+  const existing=await repo.get('addresses',id);
+  if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
+  await repo.clearDefaultAddress(req.customer._id,id);
+  const updated=await repo.update('addresses',id,existing.version,{isDefault:true,updatedAt:new Date().toISOString()});
+  if(!updated)return fail(res,'Address was modified. Reload and try again.',409);
+  res.json({address:safeAddress(updated)});
+ });
+ app.delete('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
+  const id=z.string().uuid('Invalid address reference.').parse(req.params.id);
+  const existing=await repo.get('addresses',id);
+  if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
+  const removed=await repo.remove('addresses',id,existing.version);
+  if(!removed)return fail(res,'Address was modified. Reload and try again.',409);
+  if(existing.isDefault){
+   const remaining=await repo.listAddressesByCustomer(req.customer._id);
+   if(remaining.length)await repo.update('addresses',remaining[0]._id,remaining[0].version,{isDefault:true,updatedAt:new Date().toISOString()});
+  }
+  res.json({ok:true});
+ });
  return getCustomer;
+}
+export async function saveCustomerAddressIfNew(repo,customerId,addr){
+ const fingerprint=addressFingerprint(addr);
+ if(await repo.findAddressByFingerprint(customerId,fingerprint))return null;
+ const existing=await repo.listAddressesByCustomer(customerId);
+ const now=new Date().toISOString();
+ const doc={_id:randomUUID(),customerId,name:addr.name,phone:addr.phone,address:addr.address,city:addr.city,state:addr.state,pin:addr.pin,fingerprint,isDefault:existing.length===0,version:0,createdAt:now,updatedAt:now};
+ await repo.insert('addresses',doc);
+ return doc;
 }

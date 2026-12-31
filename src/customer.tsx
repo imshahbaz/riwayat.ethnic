@@ -1,7 +1,9 @@
 import React,{useEffect,useState} from 'react';
 import {api,json,money} from './api';
+import {indianStates,indianUnionTerritories} from '../server/india-regions.js';
 
 export type Customer={name:string;email:string};
+export type SavedAddress={_id:string;name:string;phone:string;address:string;city:string;state:string;pin:string;isDefault:boolean;version:number;createdAt:string;updatedAt:string};
 type CustomerOrder={
  orderId:string;status:string;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;updatedAt:string;
  lines:{name:string;size:string;quantity:number;unitPricePaise:number;image?:string}[];
@@ -47,6 +49,7 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
    <p>View your order history and delivery updates.</p>
    <div className="customer-actions"><a className="btn" href="#/orders">My orders →</a>{returnToCheckout&&<a className="text-link" href="#/checkout">Back to checkout</a>}<button type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</button></div>
    {error&&<p role="alert" className="error">{error}</p>}
+   <SavedAddresses defaultName={customer.name}/>
   </div>:verification?<div className="account-panel verification-panel">
    <h2>Verify your email</h2>
    <p>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</p>
@@ -113,4 +116,63 @@ export function MyOrders({customer,reference,whatsapp}:{customer:Customer|null|u
    {(page>1||orders.hasMore)&&<div className="customer-actions pagination"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page}</span><button disabled={!orders.hasMore} onClick={()=>setPage(p=>p+1)}>Next</button></div>}</>}
   </>:<div className="account-panel"><h2>Order history</h2><p>Sign in to view the orders placed with your account.</p><a className="btn" href="#/account">Sign in / Create account →</a></div>}
  </section>;
+}
+
+function SavedAddresses({defaultName}:{defaultName:string}){
+ const [addresses,setAddresses]=useState<SavedAddress[]>([]);
+ const [loading,setLoading]=useState(true);
+ const [editing,setEditing]=useState<SavedAddress|null>(null);
+ const [adding,setAdding]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ async function load(){
+  setLoading(true);
+  try{const r=await api<{addresses:SavedAddress[]}>('/customer/addresses');setAddresses(r.addresses);setError('');}
+  catch(e){setError((e as Error).message);}
+  finally{setLoading(false);}
+ }
+ useEffect(()=>{void load();},[]);
+ async function save(e:React.FormEvent<HTMLFormElement>){
+  e.preventDefault();setBusy(true);setError('');
+  const fd=new FormData(e.currentTarget);
+  const body={name:String(fd.get('name')||''),phone:String(fd.get('phone')||''),address:String(fd.get('address')||''),city:String(fd.get('city')||''),state:String(fd.get('state')||''),pin:String(fd.get('pin')||''),isDefault:fd.get('isDefault')==='on',...(editing?{version:editing.version}:{})};
+  try{
+   if(editing)await api('/customer/addresses/'+editing._id,json('PUT',body));
+   else await api('/customer/addresses',json('POST',body));
+   setEditing(null);setAdding(false);await load();
+  }catch(err){setError((err as Error).message);}
+  finally{setBusy(false);}
+ }
+ async function setDefault(id:string){
+  setBusy(true);setError('');
+  try{await api('/customer/addresses/'+id+'/default',json('POST',{}));await load();}
+  catch(err){setError((err as Error).message);}
+  finally{setBusy(false);}
+ }
+ async function remove(id:string){
+  setBusy(true);setError('');
+  try{await api('/customer/addresses/'+id,{method:'DELETE'});await load();}
+  catch(err){setError((err as Error).message);}
+  finally{setBusy(false);}
+ }
+ return <div className="saved-addresses">
+  <div className="admin-heading"><h3>Saved addresses</h3>{!adding&&!editing&&<button type="button" onClick={()=>{setAdding(true);setError('');}}>+ Add address</button>}</div>
+  {error&&<p role="alert" className="error">{error}</p>}
+  {(adding||editing)&&<form key={editing?editing._id:'new'} className="form" onSubmit={save}>
+   <label>Full name<input name="name" defaultValue={editing?.name||defaultName} required minLength={2} maxLength={100}/></label>
+   <label>WhatsApp number (+91)<input name="phone" inputMode="numeric" pattern="[6-9][0-9]{9}" defaultValue={editing?.phone||''} placeholder="10-digit mobile number" required/></label>
+   <label>Complete address<textarea name="address" defaultValue={editing?.address||''} required minLength={8} maxLength={250}/></label>
+   <div className="form-row">
+    <label>City<input name="city" defaultValue={editing?.city||''} required minLength={2} maxLength={80}/></label>
+    <label>State / Union territory<select name="state" defaultValue={editing?.state||''} required><option value="" disabled>Select state or union territory</option><optgroup label="States">{indianStates.map(s=><option key={s} value={s}>{s}</option>)}</optgroup><optgroup label="Union territories">{indianUnionTerritories.map(s=><option key={s} value={s}>{s}</option>)}</optgroup></select></label>
+   </div>
+   <label>PIN code<input name="pin" inputMode="numeric" pattern="[0-9]{6}" defaultValue={editing?.pin||''} required/></label>
+   <label className="check"><input type="checkbox" name="isDefault" defaultChecked={editing?editing.isDefault:addresses.length===0}/> Set as default address</label>
+   <div className="customer-actions"><button className="btn" disabled={busy}>{busy?'Saving…':'Save address'}</button><button type="button" disabled={busy} onClick={()=>{setAdding(false);setEditing(null);setError('');}}>Cancel</button></div>
+  </form>}
+  {loading?<p className="muted">Loading saved addresses…</p>:!addresses.length&&!adding?<p className="muted">No saved addresses yet. Addresses used at checkout are saved here automatically.</p>:<div className="address-list">{addresses.map(a=><article key={a._id} className="address-card">
+   <div><strong>{a.name}</strong>{a.isDefault&&<span className="order-status">Default</span>}<p>{a.phone}</p><p>{a.address}, {a.city}, {a.state} {a.pin}</p></div>
+   <div className="customer-actions">{!a.isDefault&&<button type="button" disabled={busy} onClick={()=>setDefault(a._id)}>Set default</button>}<button type="button" disabled={busy} onClick={()=>{setEditing(a);setAdding(false);setError('');}}>Edit</button><button type="button" disabled={busy} onClick={()=>remove(a._id)}>Delete</button></div>
+  </article>)}</div>}
+ </div>;
 }

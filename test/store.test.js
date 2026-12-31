@@ -212,3 +212,39 @@ test('legacy shipped orders retain tracking on completion and can add structured
   assert.equal(customerOrder(updated).courierName,'Old Courier');assert.equal(customerOrder(updated).trackingId,'OLD-123');assert.equal(updated.tracking,legacy.tracking);
  }finally{await repo.close();}
 });
+
+test('saved customer addresses: auth, auto-save on order, default, duplicate prevention and order snapshot preservation',async()=>{
+ assert.equal((await call('/customer/addresses')).status,401);
+ assert.equal((await call('/customer/addresses','POST',{name:'X',phone:'9876543210',address:'Some street 123',city:'Indore',state:'Madhya Pradesh',pin:'452001'})).status,401);
+ const initial=await call('/customer/addresses','GET',undefined,buyerCookie);
+ assert.equal(initial.status,200);assert.equal(initial.data.addresses.length,2);
+ const autoSaved=initial.data.addresses.find(a=>a.isDefault);
+ assert.ok(autoSaved);assert.equal(autoSaved.city,'Indore');
+ // Duplicate prevention (whitespace/case-insensitive)
+ const dup=await call('/customer/addresses','POST',{name:'  test customer ',phone:'9876543210',address:'test  example address',city:'INDORE',state:'Madhya Pradesh',pin:'452001'},buyerCookie);
+ assert.equal(dup.status,409);
+ // Create second address as default
+ const second=await call('/customer/addresses','POST',{name:'Office Desk',phone:'9876543211',address:'42 MG Road, Floor 3',city:'Bengaluru',state:'Karnataka',pin:'560001',isDefault:true},buyerCookie);
+ assert.equal(second.status,201);assert.equal(second.data.address.isDefault,true);
+ const list2=await call('/customer/addresses','GET',undefined,buyerCookie);
+ assert.equal(list2.data.addresses.length,3);
+ assert.equal(list2.data.addresses[0]._id,second.data.address._id);
+ const autoSavedAfter=list2.data.addresses.find(a=>a._id===autoSaved._id);
+ assert.equal(autoSavedAfter.isDefault,false);
+ // Update first address and verify order snapshot is preserved
+ const updated=await call('/customer/addresses/'+autoSaved._id,'PUT',{name:'Updated Name',phone:'9876543210',address:'New Street 999',city:'Bhopal',state:'Madhya Pradesh',pin:'462001',isDefault:false,version:autoSavedAfter.version},buyerCookie);
+ assert.equal(updated.status,200);assert.equal(updated.data.address.city,'Bhopal');
+ const adminOrders=await call('/admin/orders','GET',undefined,true);
+ const firstOrder=adminOrders.data.find(o=>o._id===firstOrderId);
+ assert.equal(firstOrder.customer.city,'Indore');
+ // Another customer cannot access or mutate buyerCookie's addresses
+ const reg2=await call('/customer/register','POST',{name:'Other User',email:'otheraddr@example.com',password:'unique-test-password'});
+ const ver2=await verifyCode(reg2);const otherCookie=cookieNamed(ver2,'riwayat_customer');
+ assert.equal((await call('/customer/addresses','GET',undefined,otherCookie)).data.addresses.length,0);
+ assert.equal((await call('/customer/addresses/'+autoSaved._id,'DELETE',undefined,otherCookie)).status,404);
+ assert.equal((await call('/customer/addresses/'+autoSaved._id+'/default','POST',{},otherCookie)).status,404);
+ // Deleting default address promotes remaining address to default
+ assert.equal((await call('/customer/addresses/'+second.data.address._id,'DELETE',undefined,buyerCookie)).status,200);
+ const list3=await call('/customer/addresses','GET',undefined,buyerCookie);
+ assert.equal(list3.data.addresses.length,2);assert.equal(list3.data.addresses[0].isDefault,true);
+});
