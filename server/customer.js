@@ -69,7 +69,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
   const p=registerSchema.parse(req.body);
   const record={_id:customerKey(p.email),name:p.name,email:p.email,passwordHash:await hashPassword(p.password),createdAt:new Date().toISOString()};
   try{await repo.insert('customers',record);}
-  catch(e){if(e.code===11000)return fail(res,'Unable to create account. If you already registered, please sign in.',409);throw e;}
+  catch(e){if(e.code===11000)return fail(res,'An account with this email already exists. Please sign in to continue.',409);throw e;}
   await linkAfterAuth(req,record);
   issue(res,record).status(201).json({customer:safeCustomer(record)});
  });
