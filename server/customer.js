@@ -10,7 +10,7 @@ const emailSchema=z.string().trim().email().max(180).transform(normalizeEmail);
 const passwordSchema=z.string().min(8,'Use at least 8 characters.').max(128);
 const loginSchema=z.object({email:emailSchema,password:z.string().min(1).max(128)});
 const registerSchema=z.object({name:z.string().trim().min(2).max(100),email:emailSchema,password:passwordSchema});
-const lookupSchema=z.object({orderId:z.string().uuid(),email:emailSchema,phone:z.string().regex(/^[6-9]\d{9}$/,'Enter the 10-digit checkout phone number.')});
+const lookupSchema=z.object({orderId:z.string().uuid('Invalid order reference.'),email:emailSchema,phone:z.string().regex(/^[6-9]\d{9}$/,'Enter the 10-digit checkout phone number.')});
 // The browser receives a random possession token; only its hash is stored.
 export const guestCookieName='riwayat_guest';
 export const guestCookieOptions=cookie=>({...cookie,maxAge:30*24*60*60*1000});
@@ -92,7 +92,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
   res.json({orders:orders.slice(0,limit).map(customerOrder),page,hasMore:orders.length>limit});
  });
  app.get('/api/customer/orders/:id',requireCustomer,async(req,res)=>{
-  const id=z.string().uuid().parse(req.params.id);
+  const id=z.string().uuid('Invalid order reference.').parse(req.params.id);
   const order=await repo.get('orders',id);
   // A reference alone never grants access to another account's orders.
   if(!order||order.customerId!==req.customer._id)return fail(res,'Order not found.',404);
