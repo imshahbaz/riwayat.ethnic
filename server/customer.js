@@ -34,7 +34,7 @@ async function verifyPassword(password,stored){
  return expectedBuffer.length===actual.length&&timingSafeEqual(actual,expectedBuffer);
 }
 export const customerOrder=o=>({
- orderId:o._id,status:o.status,tracking:o.tracking||'',createdAt:o.createdAt,updatedAt:o.updatedAt||o.createdAt,
+ orderId:o._id,status:o.status,tracking:o.tracking||'',courierName:o.courierName||'',trackingId:o.trackingId||'',createdAt:o.createdAt,updatedAt:o.updatedAt||o.createdAt,
  lines:o.lines.map(l=>({name:l.name,size:l.size,quantity:l.quantity,unitPricePaise:l.unitPricePaise,image:l.image})),
  subtotalPaise:o.subtotalPaise,shippingPaise:o.shippingPaise,totalPaise:o.totalPaise
 });

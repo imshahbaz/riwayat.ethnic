@@ -12,7 +12,7 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 - Shopping cart and guest or signed-in checkout
 - Customer registration, login, and private order history
 - Guest order tracking and delivery status updates
-- Order management with manual payment confirmation
+- Order management with verified manual payment confirmation and courier tracking
 - Product and inventory administration
 - Database-backed category management with cover images, editable URLs, visibility and display order
 - Browser-side WebP optimization for product and category uploads, with compression previews
@@ -31,6 +31,8 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 The application is under active development. The repository contains the storefront, backend API, and automated tests.
 
 Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. Signed-in orders are attached to the account; guest orders require the order reference, checkout email and phone. New guest orders are linked automatically on registration or sign-in in the same browser when the email matches and its private checkout cookie is present. Older orders or orders from another browser can be linked using their reference and checkout phone number, with the matching account email. Email alone never grants access to guest orders. Customer accounts currently use email and password, without email verification or self-service password recovery.
+
+Admin order status progresses from awaiting payment → confirmed (payment received and verified) → shipped → delivered. Shipped orders require a courier name and tracking ID; both are saved with the order and shown to customers. Existing free-text tracking details remain available, and older shipped orders can still be marked delivered. Stock adjustments remain manual.
 
 Category administration is available at `/#/admin/categories`. Existing category identifiers are seeded once without rewriting product records. Editing a slug changes the collection URL, not its product assignments. Inactive categories hide their products from browsing and checkout. Categories containing any products cannot be deleted until their products are moved elsewhere. Category and product mutations are serialized within a single API instance; use one API instance for catalog administration.
 

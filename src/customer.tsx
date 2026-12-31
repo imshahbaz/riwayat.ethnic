@@ -3,12 +3,12 @@ import {api,json,money} from './api';
 
 export type Customer={name:string;email:string};
 type CustomerOrder={
- orderId:string;status:string;tracking:string;createdAt:string;updatedAt:string;
+ orderId:string;status:string;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;updatedAt:string;
  lines:{name:string;size:string;quantity:number;unitPricePaise:number;image?:string}[];
  subtotalPaise:number;shippingPaise:number;totalPaise:number;
 };
 type OrdersPage={orders:CustomerOrder[];page:number;hasMore:boolean};
-const stateLabels:Record<string,string>={pending_payment:'Awaiting payment',confirmed:'Confirmed',shipped:'Shipped',completed:'Delivered',cancelled:'Cancelled'};
+const stateLabels:Record<string,string>={pending_payment:'Awaiting payment',confirmed:'Payment confirmed',shipped:'Shipped',completed:'Delivered',cancelled:'Cancelled'};
 const steps=['pending_payment','confirmed','shipped','completed'];
 const date=(s:string)=>new Date(s).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
 
@@ -60,7 +60,7 @@ function OrderDetails({order:o,whatsapp}:{order:CustomerOrder;whatsapp:string}){
   <p className="order-reference">Reference: <strong>{o.orderId}</strong></p>
   {o.status==='cancelled'?<p className="notice">This order has been cancelled. Contact Riwayat if you need help.</p>:<ol className="order-progress" aria-label="Order progress">{steps.map((step,i)=><li key={step} className={i<=stage?'reached':''} aria-current={i===stage?'step':undefined}><span aria-hidden="true">{i<=stage?'✓':'○'}</span>{stateLabels[step]}</li>)}</ol>}
   {o.status==='pending_payment'&&<p className="muted">We will confirm availability and send payment instructions on WhatsApp.</p>}
-  {o.tracking&&<div className="tracking-note"><strong>Courier / tracking</strong><p>{o.tracking}</p></div>}
+  {(o.status==='shipped'||o.status==='completed')&&(o.courierName||o.trackingId)?<div className="tracking-note"><strong>Shipping details</strong>{o.courierName&&<p>Courier: {o.courierName}</p>}{o.trackingId&&<p>Tracking ID: {o.trackingId}</p>}</div>:o.tracking&&<div className="tracking-note"><strong>Courier / tracking</strong><p>{o.tracking}</p></div>}
   {o.lines.map((l,i)=><div className="customer-order-line" key={i}>{l.image&&<img src={l.image} alt="" loading="lazy"/>}<div><strong>{l.name}</strong><p className="muted">Size {l.size} · Qty {l.quantity}</p></div><strong>{money(l.unitPricePaise*l.quantity)}</strong></div>)}
   <div className="summary"><p>Subtotal <strong>{money(o.subtotalPaise)}</strong></p><p>Shipping <strong>{o.shippingPaise?money(o.shippingPaise):'Free'}</strong></p><p>Total <strong>{money(o.totalPaise)}</strong></p></div>
   {whatsapp&&<a className="btn" target="_blank" rel="noreferrer" href={'https://wa.me/'+whatsapp+'?text='+encodeURIComponent('Hi Riwayat, I need help with order '+o.orderId+'.')}>Contact on WhatsApp ↗</a>}

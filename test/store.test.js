@@ -5,14 +5,15 @@ import {randomUUID} from 'node:crypto';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {calculateOrder} from '../server/domain.js';
+import {calculateOrder,shippingUpdate,orderUpdateSchema} from '../server/domain.js';
+import {customerOrder} from '../server/customer.js';
 import {makeRepository} from '../server/repository.js';
 import {migrateCategories} from '../server/categories.js';
 const port=39177,base='http://127.0.0.1:'+port;let child,dir,cookie,guestOrderId;
 async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:typeof auth==='string'?auth:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};}
 before(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'riwayat-test-'));child=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'development',DEMO_MODE:'true',PORT:String(port),PUBLIC_ORIGIN:base,ADMIN_EMAIL:'test@example.com',ADMIN_PASSWORD:'test-password-unique-123',JWT_SECRET:'test-only-long-secret-not-production-1234',SHIPPING_PAISE:'9900',UPLOAD_DIR:dir,SMTP_HOST:''},stdio:'inherit'});for(let i=0;i<60;i++){try{if((await call('/health')).status===200)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('Server did not start');});
 after(async()=>{child?.kill();await rm(dir,{recursive:true,force:true});});
-test('guest checkout: server pricing, idempotency and admin payment transition',async()=>{
+test('guest checkout: server pricing, idempotency, payment verification and shipping validation',async()=>{
  const {data:p}=await call('/products');assert.equal(p.length,3);const product=p[0];const item={productId:product._id,size:product.variants[0].size,quantity:2,pricePaise:1};
  const customer={name:'Test Customer',email:'testbuyer@example.com',phone:'9876543210',address:'Test example address',city:'Indore',state:'Madhya Pradesh',pin:'452001'};
  const order={customer,items:[item],requestId:randomUUID()};
@@ -24,9 +25,23 @@ test('guest checkout: server pricing, idempotency and admin payment transition',
  const login=await call('/admin/login','POST',{email:'test@example.com',password:'test-password-unique-123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];assert.ok(login.cookie.includes('HttpOnly'));
  const orders=await call('/admin/orders','GET',undefined,true);assert.equal(orders.data.length,1);assert.equal(orders.data[0].customer.email,customer.email);
  const id=r.data.orderId;guestOrderId=id;assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0},true)).status,400);
- const confirmed=await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0,paymentVerified:true},true);assert.equal(confirmed.status,200);
- assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'shipped',version:0},true)).status,409);
- assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'shipped',version:1,tracking:'TEST-123'},true)).status,200);
+ const shipment={courierName:'Test Courier',trackingId:'TEST-123'};
+ const patch=(body,auth=true)=>call('/admin/orders/'+id,'PATCH',body,auth);
+ assert.equal((await patch({status:'shipped',version:0,...shipment})).status,409);
+ assert.equal((await patch({status:'confirmed',version:0,paymentVerified:true,...shipment})).status,400);
+ const confirmed=await patch({status:'confirmed',version:0,paymentVerified:true});assert.equal(confirmed.status,200);
+ assert.equal(confirmed.data.status,'confirmed');assert.equal(confirmed.data.courierName,'');assert.equal(confirmed.data.trackingId,'');
+ assert.equal((await patch({status:'shipped',version:0,...shipment})).status,409);
+ assert.equal((await patch({status:'shipped',version:1,...shipment},false)).status,401);
+ for(const invalid of [{},{tracking:'TEST-123'},{courierName:shipment.courierName},{trackingId:shipment.trackingId},{...shipment,courierName:'  '},{...shipment,trackingId:'  '},{...shipment,courierName:'a'.repeat(101)},{...shipment,trackingId:'a'.repeat(251)}]){
+  assert.equal((await patch({status:'shipped',version:1,...invalid})).status,400);
+ }
+ const missing=await patch({status:'shipped',version:1});assert.match(missing.data.error,/courier name and tracking ID/i);
+ const shipped=await patch({status:'shipped',version:1,courierName:' Test Courier ',trackingId:' TEST-123 '});assert.equal(shipped.status,200);
+ assert.equal(shipped.data.courierName,shipment.courierName);assert.equal(shipped.data.trackingId,shipment.trackingId);assert.equal(shipped.data.status,'shipped');
+ assert.equal((await patch({status:'shipped',version:2,trackingId:' '})).status,400);
+ const stored=(await call('/admin/orders','GET',undefined,true)).data.find(o=>o._id===id);
+ assert.equal(stored.courierName,shipment.courierName);assert.equal(stored.trackingId,shipment.trackingId);assert.equal(stored.version,2);
 });
 test('admin can create and update a product; hidden products stay private',async()=>{
  const product={name:'Example test product',category:'open-jodhpuri',description:'Example description',pricePaise:300000,images:['/images/open-jodhpuri.webp'],variants:[{size:'40',stock:2}],active:false};
@@ -61,7 +76,7 @@ test('customer registration, login, guest tracking and isolated order history',a
  assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,firstCookie)).status,404);
  const proof={orderId:guestOrderId,email:buyer.email,phone:'9876543210'};
  const guest=await call('/orders/track','POST',proof);
- assert.equal(guest.status,200);assert.equal(guest.data.status,'shipped');assert.equal(guest.data.tracking,'TEST-123');
+ assert.equal(guest.status,200);assert.equal(guest.data.status,'shipped');assert.equal(guest.data.courierName,'Test Courier');assert.equal(guest.data.trackingId,'TEST-123');
  assert.equal(guest.data.customer,undefined);assert.equal(guest.data.requestHash,undefined);
  assert.equal((await call('/orders/track','POST',{...proof,email:second.email})).status,404);
  assert.equal((await call('/orders/track','POST',{...proof,phone:'9876543211'})).status,404);
@@ -84,10 +99,17 @@ test('customer registration, login, guest tracking and isolated order history',a
  const confirmed=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'confirmed',version:0,paymentVerified:true},true);assert.equal(confirmed.status,200);
  const detail=await call('/customer/orders/'+placed.data.orderId,'GET',undefined,firstCookie);
  assert.equal(detail.status,200);assert.equal(detail.data.status,'confirmed');assert.equal(detail.data.totalPaise,placed.data.totalPaise);
+ assert.equal(detail.data.courierName,'');assert.equal(detail.data.trackingId,'');
+ const shipAccount=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'shipped',version:1,courierName:'Example Courier',trackingId:'ACCOUNT-123'},true);
+ assert.equal(shipAccount.status,200);
+ const delivered=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'completed',version:2},true);
+ assert.equal(delivered.status,200);
+ const deliveredDetail=await call('/customer/orders/'+placed.data.orderId,'GET',undefined,firstCookie);
+ assert.equal(deliveredDetail.status,200);assert.equal(deliveredDetail.data.status,'completed');assert.equal(deliveredDetail.data.courierName,'Example Courier');assert.equal(deliveredDetail.data.trackingId,'ACCOUNT-123');
  // An existing guest order can be linked, but only with matching account and proof.
  assert.equal((await call('/customer/orders/claim','POST',proof,secondCookie)).status,404);
  assert.equal((await call('/customer/orders/claim','POST',{...proof,phone:'9876543211'},firstCookie)).status,404);
- const linked=await call('/customer/orders/claim','POST',proof,firstCookie);assert.equal(linked.status,200);assert.equal(linked.data.tracking,'TEST-123');
+ const linked=await call('/customer/orders/claim','POST',proof,firstCookie);assert.equal(linked.status,200);assert.equal(linked.data.courierName,'Test Courier');assert.equal(linked.data.trackingId,'TEST-123');
  assert.equal((await call('/customer/orders/claim','POST',proof,firstCookie)).status,200);
  assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,firstCookie)).status,200);
  assert.equal((await call('/customer/orders','GET',undefined,firstCookie)).data.orders.length,2);
@@ -203,4 +225,21 @@ test('admin WebP uploads require authentication, validate format and preserve op
  const retrieved=await fetch(base+saved.data.url);
  assert.equal(retrieved.status,200);assert.match(retrieved.headers.get('content-type'),/image\/webp/);
  assert.deepEqual(Buffer.from(await retrieved.arrayBuffer()),image);
+});
+
+test('legacy shipped orders retain tracking on completion and can add structured details',async()=>{
+ const repo=await makeRepository({demo:true});
+ try{
+  const legacy={_id:randomUUID(),status:'shipped',tracking:'Old Courier / OLD-123',version:0,lines:[],createdAt:new Date().toISOString()};
+  await repo.insert('orders',legacy);
+  const p=orderUpdateSchema.parse({status:'completed',version:0});
+  const update=shippingUpdate(legacy,p);assert.deepEqual(update,{fields:{}});
+  const delivered=await repo.update('orders',legacy._id,0,{status:p.status,...update.fields});
+  assert.equal(delivered.tracking,legacy.tracking);
+  assert.equal(customerOrder(delivered).tracking,legacy.tracking);assert.equal(customerOrder(delivered).courierName,'');assert.equal(customerOrder(delivered).trackingId,'');
+  assert.ok(shippingUpdate(delivered,{status:'completed',courierName:'Old Courier'}).error);
+  const corrected=shippingUpdate(delivered,orderUpdateSchema.parse({status:'completed',version:1,courierName:'Old Courier',trackingId:'OLD-123'}));
+  const updated=await repo.update('orders',legacy._id,1,corrected.fields);
+  assert.equal(customerOrder(updated).courierName,'Old Courier');assert.equal(customerOrder(updated).trackingId,'OLD-123');assert.equal(updated.tracking,legacy.tracking);
+ }finally{await repo.close();}
 });

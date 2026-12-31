@@ -10,7 +10,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
 import {makeRepository} from './repository.js';
-import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.js';
+import {productSchema,checkoutSchema,calculateOrder,transitions,orderUpdateSchema,shippingUpdate} from './domain.js';
 import {mountCustomerRoutes,normalizeEmail,guestCookieName,guestCookieOptions,readGuestToken,newGuestToken,guestTokenHash} from './customer.js';
 import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './categories.js';
 import {validateWebP,MAX_WEBP_BYTES} from './webp.js';
@@ -59,7 +59,7 @@ app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
  if(existing)return sameRequest(existing)?res.json(receipt(existing)):fail(res,'Order request already used.',409);
  let totals;try{totals=calculateOrder(items,await activeProducts(repo),shippingPaise);}catch(e){return fail(res,e.message,409);}
  const guestToken=customerId?null:(readGuestToken(req)||newGuestToken());
- const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{guestKey:guestTokenHash(guestToken),guestEmail:normalizeEmail(customer.email)}),...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
+ const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{guestKey:guestTokenHash(guestToken),guestEmail:normalizeEmail(customer.email)}),...totals,status:'pending_payment',tracking:'',courierName:'',trackingId:'',version:0,createdAt:new Date().toISOString()};
  try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
  if(guestToken)res.cookie(guestCookieName,guestToken,guestCookieOptions(cookie));
  res.status(201).json(receipt(order));
@@ -80,11 +80,13 @@ app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEB
 });
 app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,guestKey,guestEmail,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
- const p=z.object({status:z.enum(['pending_payment','confirmed','shipped','completed','cancelled']),version:z.number().int().min(0),tracking:z.string().max(250).optional(),paymentVerified:z.boolean().optional()}).parse(req.body);
+ const p=orderUpdateSchema.parse(req.body);
  const order=await repo.get('orders',req.params.id);if(!order)return fail(res,'Order not found.',404);
  if(p.status!==order.status&&!transitions[order.status].includes(p.status))return fail(res,'Invalid status transition.',409);
- if(order.status==='pending_payment'&&p.status==='confirmed'&&!p.paymentVerified)return fail(res,'Verify payment and inventory before confirming.');
- const updated=await repo.update('orders',order._id,p.version,{status:p.status,tracking:p.tracking??order.tracking,updatedAt:new Date().toISOString()});if(!updated)return fail(res,'Order changed. Reload and try again.',409);
+ if(order.version!==p.version)return fail(res,'Order changed. Reload and try again.',409);
+ if(order.status==='pending_payment'&&p.status==='confirmed'&&!p.paymentVerified)return fail(res,'Receive and verify payment before confirming, and adjust inventory.');
+ const shipping=shippingUpdate(order,p);if(shipping.error)return fail(res,shipping.error);
+ const updated=await repo.update('orders',order._id,p.version,{status:p.status,...shipping.fields,updatedAt:new Date().toISOString()});if(!updated)return fail(res,'Order changed. Reload and try again.',409);
  const {requestHash,guestKey,guestEmail,...safe}=updated;res.json(safe);
 });
 app.use('/api',(_,res)=>fail(res,'Not found.',404));
