@@ -2,7 +2,7 @@ import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {calculateOrder} from '../server/domain.js';
@@ -182,4 +182,25 @@ test('admin categories: CRUD, slug uniqueness, version checks, product visibilit
  assert.equal((await call(catPath,'DELETE',{version:2},true)).status,200);
  assert.ok(!(await call('/admin/categories','GET',undefined,true)).data.some(c=>c._id===created._id));
  assert.equal((await call('/products')).data.find(p=>p._id===added.data._id).category,'open-jodhpuri');
+});
+
+
+test('admin WebP uploads require authentication, validate format and preserve optimized bytes',async()=>{
+ const image=await readFile(new URL('../public/images/open-jodhpuri.webp',import.meta.url));
+ const upload=async(body,type='image/webp',auth=true)=>{
+  const r=await fetch(base+'/api/admin/uploads',{method:'POST',headers:{'Content-Type':type,...(auth?{Cookie:cookie}:{})},body});
+  return {status:r.status,data:await r.json()};
+ };
+ assert.equal((await upload(image,'image/webp',false)).status,401);
+ assert.equal((await upload(image,'image/jpeg')).status,415);
+ assert.equal((await upload(Buffer.from('RIFFbrokenWEBP'))).status,400);
+ assert.equal((await upload(image.subarray(0,25))).status,400);
+ const large=Buffer.from(image);large.writeUInt16LE(1700,26);
+ assert.equal((await upload(large)).status,400);
+ assert.equal((await upload(Buffer.alloc(2*1024*1024+1))).status,413);
+ const saved=await upload(image);assert.equal(saved.status,200);assert.match(saved.data.url,/^\/uploads\/[a-f0-9-]+\.webp$/);
+ assert.equal(saved.data.bytes,image.length);assert.equal(saved.data.width,900);assert.equal(saved.data.height,1200);
+ const retrieved=await fetch(base+saved.data.url);
+ assert.equal(retrieved.status,200);assert.match(retrieved.headers.get('content-type'),/image\/webp/);
+ assert.deepEqual(Buffer.from(await retrieved.arrayBuffer()),image);
 });

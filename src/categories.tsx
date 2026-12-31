@@ -1,20 +1,15 @@
 import React,{useState} from 'react';
 import {api,json} from './api';
+import {ImageUpload} from './image-upload';
 
 export type Category={_id:string;name:string;slug:string;description:string;image:string;active:boolean;displayOrder:number;version?:number};
 const slugify=(value:string)=>value.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
 
 function CategoryForm({category,onSaved,onCancel}:{category:Category|null;onSaved:()=>void;onCancel:()=>void}){
  const [name,setName]=useState(category?.name||''),[slug,setSlug]=useState(category?.slug||''),[slugEdited,setSlugEdited]=useState(!!category),[image,setImage]=useState(category?.image||''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- async function upload(e:React.ChangeEvent<HTMLInputElement>){
-  const f=e.target.files?.[0];if(!f)return;setError('');setBusy(true);
-  try{
-   if(f.size>2*1024*1024)throw Error('Choose an image under 2 MB.');
-   const {url}=await api<{url:string}>('/admin/uploads',{method:'POST',headers:{'Content-Type':f.type},body:f});setImage(url);
-  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
- }
+ const [imageBlocked,setImageBlocked]=useState(false);
  async function save(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();setError('');setBusy(true);
+  e.preventDefault();if(imageBlocked||busy)return;setError('');setBusy(true);
   const data=new FormData(e.currentTarget);
   const body={name,slug,description:String(data.get('description')||''),image:image.trim(),active:data.get('active')==='on',displayOrder:Number(data.get('displayOrder')),version:category?.version};
   try{await api(category?'/admin/categories/'+category._id:'/admin/categories',json(category?'PUT':'POST',body));onSaved()}
@@ -29,7 +24,7 @@ function CategoryForm({category,onSaved,onCancel}:{category:Category|null;onSave
   <p className="muted">Storefront URL: /#/shop/{slug||'your-category'}</p>
   {category&&<p className="muted">Changing the slug changes the collection URL, but keeps all assigned products.</p>}
   <label>Description<textarea name="description" maxLength={500} defaultValue={category?.description||''}/></label>
-  <label>Cover image (JPEG, PNG or WebP · up to 2 MB)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={upload}/></label>
+  <ImageUpload label="Cover image" capacity={1} disabled={busy} onUploaded={setImage} onBlocked={setImageBlocked}/>
   <label>Or image URL<input value={image} maxLength={500} placeholder="https://…" onChange={e=>setImage(e.target.value)}/></label>
   {image&&<div className="category-cover-preview"><img src={image} alt="Category cover preview"/><button type="button" onClick={()=>setImage('')}>Remove image</button></div>}
   <label>Display order<input type="number" name="displayOrder" min={0} max={100000} step={1} required defaultValue={category?.displayOrder??100}/></label>
@@ -37,7 +32,7 @@ function CategoryForm({category,onSaved,onCancel}:{category:Category|null;onSave
   <label className="check"><input type="checkbox" name="active" defaultChecked={category?.active??true}/> Visible on storefront</label>
   <p className="muted">Inactive categories and their products are hidden from the storefront, but remain in administration.</p>
   {error&&<p className="error" role="alert">{error}</p>}
-  <div className="actions"><button className="btn" disabled={busy}>{busy?'Please wait…':'Save category'}</button><button type="button" disabled={busy} onClick={onCancel}>Cancel</button></div>
+  <div className="actions"><button className="btn" disabled={busy||imageBlocked}>{busy?'Please wait…':'Save category'}</button><button type="button" disabled={busy} onClick={onCancel}>Cancel</button></div>
  </form>;
 }
 

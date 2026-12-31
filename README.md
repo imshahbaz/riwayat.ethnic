@@ -15,6 +15,7 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 - Order management with manual payment confirmation
 - Product and inventory administration
 - Database-backed category management with cover images, editable URLs, visibility and display order
+- Browser-side WebP optimization for product and category uploads, with compression previews
 
 ## Tech Stack
 
@@ -32,6 +33,8 @@ The application is under active development. The repository contains the storefr
 Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. Signed-in orders are attached to the account; guest orders require the order reference, checkout email and phone. New guest orders are linked automatically on registration or sign-in in the same browser when the email matches and its private checkout cookie is present. Older orders or orders from another browser can be linked using their reference and checkout phone number, with the matching account email. Email alone never grants access to guest orders. Customer accounts currently use email and password, without email verification or self-service password recovery.
 
 Category administration is available at `/#/admin/categories`. Existing category identifiers are seeded once without rewriting product records. Editing a slug changes the collection URL, not its product assignments. Inactive categories hide their products from browsing and checkout. Categories containing any products cannot be deleted until their products are moved elsewhere. Category and product mutations are serialized within a single API instance; use one API instance for catalog administration.
+
+Product and category image uploads accept JPEG, PNG, or WebP originals up to 20 MB (80 megapixels). The browser preserves aspect ratio, fits within 1600 × 2400 pixels, starts at 85% WebP quality, and adapts quality and dimensions toward 400 KB where practical. Images may be smaller than 150 KB or exceed the target; the server accepts only structurally valid static WebP up to 2 MB and the dimension limits. Existing image URLs are unchanged. Review the compressed previews before uploading, then save the product or category.
 
 The database uses a separate `customers` collection alongside products and orders; no real credentials are included in this repository. Run `npm test` for the in-memory integration tests and `npm run build` for the production frontend build.
 

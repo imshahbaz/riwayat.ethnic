@@ -13,6 +13,7 @@ import {makeRepository} from './repository.js';
 import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.js';
 import {mountCustomerRoutes,normalizeEmail,guestCookieName,guestCookieOptions,readGuestToken,newGuestToken,guestTokenHash} from './customer.js';
 import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './categories.js';
+import {validateWebP,MAX_WEBP_BYTES} from './webp.js';
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -27,7 +28,7 @@ await migrateCategories(repo);
 const catalogWrite=createCatalogWrite();
 const app=express();if(prod)app.set('trust proxy',1);
 app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:{directives:{imgSrc:["'self'","https:","data:"],upgradeInsecureRequests:prod?[]:null}}}));
+app.use(helmet({contentSecurityPolicy:{directives:{imgSrc:["'self'","https:","data:","blob:"],upgradeInsecureRequests:prod?[]:null}}}));
 app.use(express.json({limit:'100kb'}),cookieParser());
 app.use('/uploads',express.static(uploadDir,{dotfiles:'deny',index:false,maxAge:'1d'}));
 app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');if(!['GET','HEAD','OPTIONS'].includes(req.method)){const origin=req.get('origin');if(origin&&origin!==(env.PUBLIC_ORIGIN||'http://localhost:5173'))return res.status(403).json({error:'Origin not allowed.'});if(prod&&!origin)return res.status(403).json({error:'Origin required.'});}next();});
@@ -70,10 +71,12 @@ app.get('/api/admin/session',admin,(_,res)=>res.json({ok:true}));
 app.get('/api/admin/products',admin,async(_,res)=>res.json(await repo.list('products')));
 app.post('/api/admin/products',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');res.status(201).json(await repo.insert('products',{...p,_id:randomUUID(),version:0,createdAt:new Date().toISOString()}));}));
 app.put('/api/admin/products/:id',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);const version=z.number().int().min(0).parse(req.body.version);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');const updated=await repo.update('products',req.params.id,version,p);if(!updated)return fail(res,'Product was modified. Reload and try again.',409);res.json(updated);}));
-app.post('/api/admin/uploads',admin,express.raw({type:['image/jpeg','image/png','image/webp'],limit:'2mb'}),async(req,res)=>{
- const b=req.body;if(!Buffer.isBuffer(b))return fail(res,'Upload JPEG, PNG or WebP under 2 MB.');
- let ext='';if(b.length>12&&b[0]===255&&b[1]===216&&b[2]===255)ext='jpg';else if(b.length>12&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))ext='png';else if(b.length>12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP')ext='webp';if(!ext)return fail(res,'Invalid image.');
- const name=randomUUID()+'.'+ext;await writeFile(path.join(uploadDir,name),b,{flag:'wx'});res.json({url:'/uploads/'+name});
+app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEBP_BYTES,inflate:false}),async(req,res)=>{
+ if(!req.is('image/webp'))return fail(res,'Upload an optimized WebP image.',415);
+ const b=req.body;
+ let dimensions;try{dimensions=validateWebP(b);}catch(e){return fail(res,e.message);}
+ const name=randomUUID()+'.webp';await writeFile(path.join(uploadDir,name),b,{flag:'wx'});
+ res.json({url:'/uploads/'+name,bytes:b.length,...dimensions});
 });
 app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,guestKey,guestEmail,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
