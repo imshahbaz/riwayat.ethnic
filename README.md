@@ -28,7 +28,7 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 
 The application is under active development. The repository contains the storefront, backend API, and automated tests.
 
-Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. Signed-in orders are attached to the account; guest orders require the order reference, checkout email and phone. Existing guest orders are not linked automatically by email. Customer accounts currently use email and password, without email verification or self-service password recovery.
+Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. Signed-in orders are attached to the account; guest orders require the order reference, checkout email and phone. New guest orders are linked automatically on registration or sign-in in the same browser when the email matches and its private checkout cookie is present. Older orders or orders from another browser can be linked using their reference and checkout phone number, with the matching account email. Email alone never grants access to guest orders. Customer accounts currently use email and password, without email verification or self-service password recovery.
 
 The database uses a separate `customers` collection alongside products and orders; no real credentials are included in this repository. Run `npm test` for the in-memory integration tests and `npm run build` for the production frontend build.
 

@@ -82,6 +82,40 @@ test('customer registration, login, guest tracking and isolated order history',a
  const confirmed=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'confirmed',version:0,paymentVerified:true},true);assert.equal(confirmed.status,200);
  const detail=await call('/customer/orders/'+placed.data.orderId,'GET',undefined,firstCookie);
  assert.equal(detail.status,200);assert.equal(detail.data.status,'confirmed');assert.equal(detail.data.totalPaise,placed.data.totalPaise);
+ // An existing guest order can be linked, but only with matching account and proof.
+ assert.equal((await call('/customer/orders/claim','POST',proof,secondCookie)).status,404);
+ assert.equal((await call('/customer/orders/claim','POST',{...proof,phone:'9876543211'},firstCookie)).status,404);
+ const linked=await call('/customer/orders/claim','POST',proof,firstCookie);assert.equal(linked.status,200);assert.equal(linked.data.tracking,'TEST-123');
+ assert.equal((await call('/customer/orders/claim','POST',proof,firstCookie)).status,200);
+ assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,firstCookie)).status,200);
+ assert.equal((await call('/customer/orders','GET',undefined,firstCookie)).data.orders.length,2);
+ assert.equal((await call('/customer/orders/'+guestOrderId,'GET',undefined,secondCookie)).status,404);
+ assert.equal((await call('/orders/track','POST',proof)).status,404);
  const logout=await call('/customer/logout','POST',{},firstCookie);
  assert.equal(logout.status,200);assert.ok(logout.cookie.includes('riwayat_customer=;'));assert.ok(logout.cookie.includes('Expires='));
+});
+
+test('guest checkout automatically links only same-browser orders with matching email',async()=>{
+ const email='browserbuyer@example.com';
+ const product=(await call('/products')).data[0];
+ const makeOrder=(email)=>({customer:{name:'Browser Customer',email,phone:'9876543210',address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID()});
+ const guest=await call('/orders','POST',makeOrder('BrowserBuyer@EXAMPLE.COM'));
+ assert.equal(guest.status,201);assert.ok(guest.cookie.includes('riwayat_guest='));assert.ok(guest.cookie.includes('HttpOnly'));
+ const browserCookie=guest.cookie.split(';')[0];
+ // Another email on the same device must not be attached to the new account.
+ const different=await call('/orders','POST',makeOrder('otherbuyer@example.com'),browserCookie);
+ assert.equal(different.status,201);
+ const register=await call('/customer/register','POST',{name:'Browser Customer',email,password:'unique-test-password'},browserCookie);
+ assert.equal(register.status,201);
+ const browserAccount=register.cookie.split(';')[0];
+ const own=(await call('/customer/orders','GET',undefined,browserAccount)).data.orders;
+ assert.deepEqual(own.map(o=>o.orderId),[guest.data.orderId]);
+ assert.equal((await call('/customer/orders/'+different.data.orderId,'GET',undefined,browserAccount)).status,404);
+ const otherLogin=await call('/customer/login','POST',{email:'otherbuyer@example.com',password:'another-test-password'},browserCookie);
+ assert.equal(otherLogin.status,200);
+ const otherAccount=otherLogin.cookie.split(';')[0];
+ assert.deepEqual((await call('/customer/orders','GET',undefined,otherAccount)).data.orders.map(o=>o.orderId),[different.data.orderId]);
+ assert.equal((await call('/customer/orders/'+guest.data.orderId,'GET',undefined,otherAccount)).status,404);
+ const admin=(await call('/admin/orders','GET',undefined,true)).data;
+ assert.ok(admin.every(o=>o.guestKey===undefined&&o.guestEmail===undefined));
 });

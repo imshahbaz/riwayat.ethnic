@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
 import {makeRepository} from './repository.js';
 import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.js';
-import {mountCustomerRoutes,normalizeEmail} from './customer.js';
+import {mountCustomerRoutes,normalizeEmail,guestCookieName,guestCookieOptions,readGuestToken,newGuestToken,guestTokenHash} from './customer.js';
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -53,8 +53,10 @@ app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
  const receipt=o=>({orderId:o._id,status:o.status,totalPaise:o.totalPaise});
  if(existing)return sameRequest(existing)?res.json(receipt(existing)):fail(res,'Order request already used.',409);
  let totals;try{totals=calculateOrder(items,await repo.list('products'),shippingPaise);}catch(e){return fail(res,e.message,409);}
- const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{}),...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
+ const guestToken=customerId?null:(readGuestToken(req)||newGuestToken());
+ const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{guestKey:guestTokenHash(guestToken),guestEmail:normalizeEmail(customer.email)}),...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
  try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
+ if(guestToken)res.cookie(guestCookieName,guestToken,guestCookieOptions(cookie));
  res.status(201).json(receipt(order));
  if(env.SMTP_HOST&&env.SMTP_FROM){const transport=nodemailer.createTransport({host:env.SMTP_HOST,port:Number(env.SMTP_PORT||587),secure:Number(env.SMTP_PORT)===465,requireTLS:Number(env.SMTP_PORT)!==465,auth:{user:env.SMTP_USER,pass:env.SMTP_PASS}});transport.sendMail({from:env.SMTP_FROM,to:env.ADMIN_EMAIL,subject:'New Riwayat order '+order._id,text:'An order is awaiting confirmation. Open the admin dashboard to review it.'}).catch(e=>console.error('Email notification failed',e.message));}
 });
@@ -69,14 +71,14 @@ app.post('/api/admin/uploads',admin,express.raw({type:['image/jpeg','image/png',
  let ext='';if(b.length>12&&b[0]===255&&b[1]===216&&b[2]===255)ext='jpg';else if(b.length>12&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))ext='png';else if(b.length>12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP')ext='webp';if(!ext)return fail(res,'Invalid image.');
  const name=randomUUID()+'.'+ext;await writeFile(path.join(uploadDir,name),b,{flag:'wx'});res.json({url:'/uploads/'+name});
 });
-app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
+app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,guestKey,guestEmail,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
  const p=z.object({status:z.enum(['pending_payment','confirmed','shipped','completed','cancelled']),version:z.number().int().min(0),tracking:z.string().max(250).optional(),paymentVerified:z.boolean().optional()}).parse(req.body);
  const order=await repo.get('orders',req.params.id);if(!order)return fail(res,'Order not found.',404);
  if(p.status!==order.status&&!transitions[order.status].includes(p.status))return fail(res,'Invalid status transition.',409);
  if(order.status==='pending_payment'&&p.status==='confirmed'&&!p.paymentVerified)return fail(res,'Verify payment and inventory before confirming.');
  const updated=await repo.update('orders',order._id,p.version,{status:p.status,tracking:p.tracking??order.tracking,updatedAt:new Date().toISOString()});if(!updated)return fail(res,'Order changed. Reload and try again.',409);
- const {requestHash,...safe}=updated;res.json(safe);
+ const {requestHash,guestKey,guestEmail,...safe}=updated;res.json(safe);
 });
 app.use('/api',(_,res)=>fail(res,'Not found.',404));
 app.use(express.static(path.join(root,'dist')));

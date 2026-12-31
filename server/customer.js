@@ -11,6 +11,12 @@ const passwordSchema=z.string().min(8,'Use at least 8 characters.').max(128);
 const loginSchema=z.object({email:emailSchema,password:z.string().min(1).max(128)});
 const registerSchema=z.object({name:z.string().trim().min(2).max(100),email:emailSchema,password:passwordSchema});
 const lookupSchema=z.object({orderId:z.string().uuid(),email:emailSchema,phone:z.string().regex(/^[6-9]\d{9}$/,'Enter the 10-digit checkout phone number.')});
+// The browser receives a random possession token; only its hash is stored.
+export const guestCookieName='riwayat_guest';
+export const guestCookieOptions=cookie=>({...cookie,maxAge:30*24*60*60*1000});
+export const readGuestToken=req=>typeof req.cookies[guestCookieName]==='string'&&/^[a-f0-9]{64}$/.test(req.cookies[guestCookieName])?req.cookies[guestCookieName]:null;
+export const newGuestToken=()=>randomBytes(32).toString('hex');
+export const guestTokenHash=token=>createHash('sha256').update(token).digest('hex');
 const customerKey=email=>createHash('sha256').update(email).digest('hex');
 const safeCustomer=c=>({name:c.name,email:c.email});
 const equal=(a,b)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
@@ -50,12 +56,21 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
   req.customer=c;next();
  }
 
+ async function linkBrowserOrders(req,record){
+  const token=readGuestToken(req);
+  if(token)await repo.claimBrowserOrders(record._id,record.email,guestTokenHash(token));
+ }
+ // Do not block account access if the optional linking operation fails.
+ async function linkAfterAuth(req,record){
+  try{await linkBrowserOrders(req,record);}catch{console.error('Unable to link browser guest orders');}
+ }
  const authLimit=limiter(8,15*60*1000);
  app.post('/api/customer/register',authLimit,async(req,res)=>{
   const p=registerSchema.parse(req.body);
   const record={_id:customerKey(p.email),name:p.name,email:p.email,passwordHash:await hashPassword(p.password),createdAt:new Date().toISOString()};
   try{await repo.insert('customers',record);}
   catch(e){if(e.code===11000)return fail(res,'Unable to create account. If you already registered, please sign in.',409);throw e;}
+  await linkAfterAuth(req,record);
   issue(res,record).status(201).json({customer:safeCustomer(record)});
  });
  app.post('/api/customer/login',authLimit,async(req,res)=>{
@@ -63,6 +78,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
   const record=await repo.get('customers',customerKey(p.email));
   const matches=await verifyPassword(p.password,record?.passwordHash);
   if(!record||!matches)return fail(res,'Invalid email or password.',401);
+  await linkAfterAuth(req,record);
   issue(res,record).json({customer:safeCustomer(record)});
  });
  app.post('/api/customer/logout',(_,res)=>res.clearCookie(sessionCookie,{...customerCookie,maxAge:undefined}).json({ok:true}));
@@ -81,6 +97,15 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail}){
   // A reference alone never grants access to another account's orders.
   if(!order||order.customerId!==req.customer._id)return fail(res,'Order not found.',404);
   res.json(customerOrder(order));
+ });
+ app.post('/api/customer/orders/claim',requireCustomer,limiter(8,15*60*1000),async(req,res)=>{
+  const p=lookupSchema.parse(req.body);
+  const order=await repo.get('orders',p.orderId);
+  if(!order||!equal(req.customer.email,p.email)||!equal(normalizeEmail(order.customer.email),p.email)||!equal(order.customer.phone,p.phone)||(order.customerId&&order.customerId!==req.customer._id))return fail(res,'No matching guest order for this account. Check your reference and checkout phone number.',404);
+  if(order.customerId===req.customer._id)return res.json(customerOrder(order));
+  const claimed=await repo.claimGuestOrder(order._id,req.customer._id);
+  if(!claimed)return fail(res,'Unable to link order. Refresh and try again.',409);
+  res.json(customerOrder(claimed));
  });
  app.post('/api/orders/track',limiter(8,15*60*1000),async(req,res)=>{
   const p=lookupSchema.parse(req.body);
