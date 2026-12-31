@@ -1,0 +1,78 @@
+import express from 'express';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
+import nodemailer from 'nodemailer';
+import {randomUUID,timingSafeEqual,createHash} from 'node:crypto';
+import {mkdir,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {z} from 'zod';
+import {makeRepository} from './repository.js';
+import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.js';
+const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
+if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
+if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
+if(!env.ADMIN_EMAIL||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<16||!env.JWT_SECRET||env.JWT_SECRET.length<32)throw Error('Configure ADMIN_EMAIL, ADMIN_PASSWORD (16+ characters) and JWT_SECRET (32+ characters).');
+if(prod&&(!env.PUBLIC_ORIGIN||!env.PUBLIC_ORIGIN.startsWith('https://')||env.ADMIN_PASSWORD.startsWith('replace-')||env.JWT_SECRET.startsWith('replace-')))throw Error('Set a real HTTPS PUBLIC_ORIGIN and strong secrets.');
+const shippingPaise=Number(env.SHIPPING_PAISE||0);if(!Number.isSafeInteger(shippingPaise)||shippingPaise<0||shippingPaise>1000000)throw Error('Invalid SHIPPING_PAISE.');
+const whatsapp=(env.WHATSAPP_NUMBER||'').replace(/\D/g,'');if(prod&&!/^91[6-9]\d{9}$/.test(whatsapp))throw Error('Set your Indian business WHATSAPP_NUMBER.');
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const uploadDir=path.resolve(env.UPLOAD_DIR||path.join(root,'uploads'));await mkdir(uploadDir,{recursive:true});
+const repo=await makeRepository({demo,uri:env.MONGO_URI,dbName:env.MONGO_DB||'riwayat'});
+const app=express();if(prod)app.set('trust proxy',1);
+app.disable('x-powered-by');
+app.use(helmet({contentSecurityPolicy:{directives:{imgSrc:["'self'","https:","data:"],upgradeInsecureRequests:prod?[]:null}}}));
+app.use(express.json({limit:'100kb'}),cookieParser());
+app.use('/uploads',express.static(uploadDir,{dotfiles:'deny',index:false,maxAge:'1d'}));
+app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');if(!['GET','HEAD','OPTIONS'].includes(req.method)){const origin=req.get('origin');if(origin&&origin!==(env.PUBLIC_ORIGIN||'http://localhost:5173'))return res.status(403).json({error:'Origin not allowed.'});if(prod&&!origin)return res.status(403).json({error:'Origin required.'});}next();});
+const hash=s=>createHash('sha256').update(s).digest();const match=(a,b)=>timingSafeEqual(hash(a),hash(b));
+const cookie={httpOnly:true,secure:prod,sameSite:'strict',path:'/',maxAge:8*60*60*1000};
+const limiter=(max,windowMs)=>rateLimit({max,windowMs,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Try again later.'}});
+function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'riwayat'});if(t.role!=='admin')throw Error();next();}catch{return res.status(401).json({error:'Sign in as admin.'});}}
+const fail=(res,message,status=400)=>res.status(status).json({error:message});
+const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
+if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
+app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});
+app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
+app.get('/api/products',async(_,res)=>res.json((await repo.list('products')).filter(p=>p.active).map(publicProduct)));
+app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
+ const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
+ const {customer,items,requestId}=parsed.data;
+ const requestHash=createHash('sha256').update(JSON.stringify({customer,items})).digest('hex');
+ const existing=await repo.get('orders',requestId);
+ const receipt=o=>({orderId:o._id,status:o.status,totalPaise:o.totalPaise});
+ if(existing)return existing.requestHash===requestHash?res.json(receipt(existing)):fail(res,'Order request already used.',409);
+ let totals;try{totals=calculateOrder(items,await repo.list('products'),shippingPaise);}catch(e){return fail(res,e.message,409);}
+ const order={_id:requestId,requestHash,customer,...totals,status:'pending_payment',tracking:'',version:0,createdAt:new Date().toISOString()};
+ try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&o.requestHash===requestHash?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
+ res.status(201).json(receipt(order));
+ if(env.SMTP_HOST&&env.SMTP_FROM){const transport=nodemailer.createTransport({host:env.SMTP_HOST,port:Number(env.SMTP_PORT||587),secure:Number(env.SMTP_PORT)===465,requireTLS:Number(env.SMTP_PORT)!==465,auth:{user:env.SMTP_USER,pass:env.SMTP_PASS}});transport.sendMail({from:env.SMTP_FROM,to:env.ADMIN_EMAIL,subject:'New Riwayat order '+order._id,text:'An order is awaiting confirmation. Open the admin dashboard to review it.'}).catch(e=>console.error('Email notification failed',e.message));}
+});
+app.post('/api/admin/login',limiter(6,15*60*1000),(req,res)=>{const schema=z.object({email:z.string().max(180),password:z.string().max(256)});const p=schema.safeParse(req.body);if(!p.success||!match(p.data.email.toLowerCase(),env.ADMIN_EMAIL.toLowerCase())||!match(p.data.password,env.ADMIN_PASSWORD))return fail(res,'Invalid credentials.',401);res.cookie('riwayat_admin',jwt.sign({role:'admin'},env.JWT_SECRET,{algorithm:'HS256',issuer:'riwayat',expiresIn:'8h'}),cookie).json({ok:true});});
+app.post('/api/admin/logout',(_,res)=>res.clearCookie('riwayat_admin',{...cookie,maxAge:undefined}).json({ok:true}));
+app.get('/api/admin/session',admin,(_,res)=>res.json({ok:true}));
+app.get('/api/admin/products',admin,async(_,res)=>res.json(await repo.list('products')));
+app.post('/api/admin/products',admin,async(req,res)=>{const p=productSchema.parse(req.body);res.status(201).json(await repo.insert('products',{...p,_id:randomUUID(),version:0,createdAt:new Date().toISOString()}));});
+app.put('/api/admin/products/:id',admin,async(req,res)=>{const p=productSchema.parse(req.body);const version=z.number().int().min(0).parse(req.body.version);const updated=await repo.update('products',req.params.id,version,p);if(!updated)return fail(res,'Product was modified. Reload and try again.',409);res.json(updated);});
+app.post('/api/admin/uploads',admin,express.raw({type:['image/jpeg','image/png','image/webp'],limit:'2mb'}),async(req,res)=>{
+ const b=req.body;if(!Buffer.isBuffer(b))return fail(res,'Upload JPEG, PNG or WebP under 2 MB.');
+ let ext='';if(b.length>12&&b[0]===255&&b[1]===216&&b[2]===255)ext='jpg';else if(b.length>12&&b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))ext='png';else if(b.length>12&&b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP')ext='webp';if(!ext)return fail(res,'Invalid image.');
+ const name=randomUUID()+'.'+ext;await writeFile(path.join(uploadDir,name),b,{flag:'wx'});res.json({url:'/uploads/'+name});
+});
+app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
+app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
+ const p=z.object({status:z.enum(['pending_payment','confirmed','shipped','completed','cancelled']),version:z.number().int().min(0),tracking:z.string().max(250).optional(),paymentVerified:z.boolean().optional()}).parse(req.body);
+ const order=await repo.get('orders',req.params.id);if(!order)return fail(res,'Order not found.',404);
+ if(p.status!==order.status&&!transitions[order.status].includes(p.status))return fail(res,'Invalid status transition.',409);
+ if(order.status==='pending_payment'&&p.status==='confirmed'&&!p.paymentVerified)return fail(res,'Verify payment and inventory before confirming.');
+ const updated=await repo.update('orders',order._id,p.version,{status:p.status,tracking:p.tracking??order.tracking,updatedAt:new Date().toISOString()});if(!updated)return fail(res,'Order changed. Reload and try again.',409);
+ const {requestHash,...safe}=updated;res.json(safe);
+});
+app.use('/api',(_,res)=>fail(res,'Not found.',404));
+app.use(express.static(path.join(root,'dist')));
+app.get(/.*/,(_,res)=>res.sendFile(path.join(root,'dist','index.html')));
+app.use((err,req,res,next)=>{if(res.headersSent)return next(err);if(err instanceof z.ZodError)return fail(res,err.issues[0].message);if(err.type==='entity.too.large')return fail(res,'File or request is too large.',413);console.error(err.message);fail(res,'Something went wrong. Please try again.',500);});
+const server=app.listen(Number(env.PORT||3000),'0.0.0.0',()=>console.log('Riwayat listening on '+(env.PORT||3000)+(demo?' (temporary demo data)':'')));
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await repo.close();process.exit(0);}));
