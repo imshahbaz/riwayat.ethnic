@@ -14,7 +14,7 @@ import {productSchema,checkoutSchema,calculateOrder,transitions} from './domain.
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
-if(!env.ADMIN_EMAIL||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<16||!env.JWT_SECRET||env.JWT_SECRET.length<32)throw Error('Configure ADMIN_EMAIL, ADMIN_PASSWORD (16+ characters) and JWT_SECRET (32+ characters).');
+if(!env.ADMIN_EMAIL||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<8||!env.JWT_SECRET||env.JWT_SECRET.length<32)throw Error('Configure ADMIN_EMAIL, ADMIN_PASSWORD (8+ characters) and JWT_SECRET (32+ characters).');
 if(prod&&(!env.PUBLIC_ORIGIN||!env.PUBLIC_ORIGIN.startsWith('https://')||env.ADMIN_PASSWORD.startsWith('replace-')||env.JWT_SECRET.startsWith('replace-')))throw Error('Set a real HTTPS PUBLIC_ORIGIN and strong secrets.');
 const shippingPaise=Number(env.SHIPPING_PAISE||0);if(!Number.isSafeInteger(shippingPaise)||shippingPaise<0||shippingPaise>1000000)throw Error('Invalid SHIPPING_PAISE.');
 const whatsapp=(env.WHATSAPP_NUMBER||'').replace(/\D/g,'');if(prod&&!/^91[6-9]\d{9}$/.test(whatsapp))throw Error('Set your Indian business WHATSAPP_NUMBER.');
