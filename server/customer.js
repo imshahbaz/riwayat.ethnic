@@ -11,10 +11,8 @@ const emailSchema=z.string().trim().email().max(180).transform(normalizeEmail);
 const passwordSchema=z.string().min(8,'Use at least 8 characters.').max(128);
 const loginSchema=z.object({email:emailSchema,password:z.string().min(1).max(128)});
 const registerSchema=z.object({name:z.string().trim().min(2).max(100),email:emailSchema,password:passwordSchema});
-const lookupSchema=z.object({orderId:z.string().uuid('Invalid order reference.'),email:emailSchema,phone:z.string().regex(/^[6-9]\d{9}$/,'Enter the 10-digit checkout phone number.')});
 const customerKey=email=>createHash('sha256').update(email).digest('hex');
 const safeCustomer=c=>({name:c.name,email:c.email});
-const equal=(a,b)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
 
 async function hashPassword(password){
  const salt=randomBytes(16).toString('hex');
@@ -107,23 +105,5 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   if(!order||order.customerId!==req.customer._id)return fail(res,'Order not found.',404);
   res.json(customerOrder(order));
  });
- // Compatibility only: historical unassigned orders require reference and checkout phone.
- app.post('/api/customer/orders/claim',requireCustomer,limiter(8,15*60*1000),async(req,res)=>{
-  const p=lookupSchema.parse(req.body);
-  const order=await repo.get('orders',p.orderId);
-  if(!order||!equal(req.customer.email,p.email)||!equal(normalizeEmail(order.customer.email),p.email)||!equal(order.customer.phone,p.phone)||(order.customerId&&order.customerId!==req.customer._id))return fail(res,'No matching guest order for this account. Check your reference and checkout phone number.',404);
-  if(order.customerId===req.customer._id)return res.json(customerOrder(order));
-  const claimed=await repo.claimGuestOrder(order._id,req.customer._id);
-  if(!claimed)return fail(res,'Unable to link order. Refresh and try again.',409);
-  res.json(customerOrder(claimed));
- });
- // Read-only legacy tracking; new orders always require an account.
- app.post('/api/orders/track',limiter(8,15*60*1000),async(req,res)=>{
-  const p=lookupSchema.parse(req.body);
-  const order=await repo.get('orders',p.orderId);
-  if(!order||order.customerId||!equal(normalizeEmail(order.customer.email),p.email)||!equal(order.customer.phone,p.phone))return fail(res,'No matching guest order. Check the details, or sign in for account orders.',404);
-  res.json(customerOrder(order));
- });
-
  return getCustomer;
 }

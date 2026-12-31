@@ -83,7 +83,7 @@ app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEB
  const name=randomUUID()+'.webp';await writeFile(path.join(uploadDir,name),b,{flag:'wx'});
  res.json({url:'/uploads/'+name,bytes:b.length,...dimensions});
 });
-app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,guestKey,guestEmail,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
+app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
  const p=orderUpdateSchema.parse(req.body);
  const order=await repo.get('orders',req.params.id);if(!order)return fail(res,'Order not found.',404);
@@ -92,7 +92,7 @@ app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
  if(order.status==='pending_payment'&&p.status==='confirmed'&&!p.paymentVerified)return fail(res,'Receive and verify payment before confirming, and adjust inventory.');
  const shipping=shippingUpdate(order,p);if(shipping.error)return fail(res,shipping.error);
  const updated=await repo.update('orders',order._id,p.version,{status:p.status,...shipping.fields,updatedAt:new Date().toISOString()});if(!updated)return fail(res,'Order changed. Reload and try again.',409);
- const {requestHash,guestKey,guestEmail,...safe}=updated;res.json(safe);
+ const {requestHash,...safe}=updated;res.json(safe);
 });
 app.use('/api',(_,res)=>fail(res,'Not found.',404));
 app.use(express.static(path.join(root,'dist')));

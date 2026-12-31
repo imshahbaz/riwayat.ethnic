@@ -91,26 +91,6 @@ function OrderDetails({order:o,whatsapp}:{order:CustomerOrder;whatsapp:string}){
  </article>;
 }
 
-function LegacyOrderTracking({reference,whatsapp}:{reference:string;whatsapp:string}){
- const [order,setOrder]=useState<CustomerOrder|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- async function track(e:React.FormEvent<HTMLFormElement>){
-  e.preventDefault();setBusy(true);setError('');setOrder(null);
-  try{setOrder(await api<CustomerOrder>('/orders/track',json('POST',Object.fromEntries(new FormData(e.currentTarget)))))}
-  catch(e){setError((e as Error).message)}finally{setBusy(false)}
- }
- return <div className="guest-tracking">
-  <div className="account-panel"><h2>Track a previous guest order</h2><p className="muted">For orders placed before account-only checkout was introduced. Enter the original order reference, email and mobile number.</p>
-   <form className="form" onSubmit={track}>
-    <label>Order reference<input name="orderId" defaultValue={reference} placeholder="Your order reference" required maxLength={36} autoComplete="off"/></label>
-    <label>Email<input type="email" name="email" autoComplete="email" required maxLength={180}/></label>
-    <label>WhatsApp number (+91)<input name="phone" autoComplete="tel-national" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} required/></label>
-    {error&&<p className="error" role="alert">{error}</p>}
-    <button className="btn" disabled={busy}>{busy?'Checking…':'Track order →'}</button>
-   </form></div>
-  {order&&<OrderDetails order={order} whatsapp={whatsapp}/>}
- </div>;
-}
-
 export function MyOrders({customer,reference,whatsapp}:{customer:Customer|null|undefined;reference:string;whatsapp:string}){
  const [orders,setOrders]=useState<OrdersPage|null>(null),[detail,setDetail]=useState<CustomerOrder|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[page,setPage]=useState(1),[refresh,setRefresh]=useState(0);
  useEffect(()=>{
@@ -132,6 +112,5 @@ export function MyOrders({customer,reference,whatsapp}:{customer:Customer|null|u
    </a>)}
    {(page>1||orders.hasMore)&&<div className="customer-actions pagination"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page}</span><button disabled={!orders.hasMore} onClick={()=>setPage(p=>p+1)}>Next</button></div>}</>}
   </>:<div className="account-panel"><h2>Order history</h2><p>Sign in to view the orders placed with your account.</p><a className="btn" href="#/account">Sign in / Create account →</a></div>}
-  {customer===null&&(reference?<LegacyOrderTracking reference={reference} whatsapp={whatsapp}/>:<details><summary>Track a previous guest order</summary><LegacyOrderTracking reference={reference} whatsapp={whatsapp}/></details>)}
  </section>;
 }

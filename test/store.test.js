@@ -19,8 +19,6 @@ test('verified checkout: authentication, server pricing, idempotency and shippin
  const {data:p}=await call('/products');assert.equal(p.length,3);const product=p[0];const item={productId:product._id,size:product.variants[0].size,quantity:2,pricePaise:1};
  const customer={name:'Test Customer',email:'testbuyer@example.com',phone:'9876543210',address:'Test example address',city:'Indore',state:'Madhya Pradesh',pin:'452001'};
  const order={customer,items:[item],requestId:randomUUID()};
- for(const body of [order,{...order,accountCheckout:false},{...order,accountCheckout:true,customerId:'spoofed-id'},{}])assert.equal((await call('/orders','POST',body)).status,401);
- assert.equal((await call('/orders','POST',order,'riwayat_guest='+'a'.repeat(64))).status,401);
  assert.equal((await call('/orders','POST',order,'riwayat_customer=invalid-token')).status,401);
  const reg=await call('/customer/register','POST',{name:customer.name,email:'TestBuyer@EXAMPLE.COM',password:'unique-test-password'});
  assert.equal(reg.status,202);assert.equal(reg.data.email,customer.email);assert.equal(reg.data.demoOtp,true);
@@ -37,7 +35,7 @@ test('verified checkout: authentication, server pricing, idempotency and shippin
  assert.equal((await call('/admin/orders')).status,401);
  const login=await call('/admin/login','POST',{email:'test@example.com',password:'test-password-unique-123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];assert.ok(login.cookie.includes('HttpOnly'));
  assert.equal((await call('/orders','POST',order,true)).status,401);
- const orders=await call('/admin/orders','GET',undefined,true);assert.equal(orders.data.length,1);assert.equal(orders.data[0].customer.email,customer.email);assert.match(orders.data[0].customerId,/^[a-f0-9]{64}$/);assert.equal(orders.data[0].guestKey,undefined);assert.equal(orders.data[0].guestEmail,undefined);
+ const orders=await call('/admin/orders','GET',undefined,true);assert.equal(orders.data.length,1);assert.equal(orders.data[0].customer.email,customer.email);assert.match(orders.data[0].customerId,/^[a-f0-9]{64}$/);
  const id=r.data.orderId;firstOrderId=id;assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0},true)).status,400);
  const shipment={courierName:'Test Courier',trackingId:'TEST-123'};
  const patch=(body,auth=true)=>call('/admin/orders/'+id,'PATCH',body,auth);
@@ -89,13 +87,11 @@ test('verified customers can place orders, but cannot impersonate or view other 
  const ownFirst=await call('/customer/orders/'+firstOrderId,'GET',undefined,firstCookie);
  assert.equal(ownFirst.status,200);assert.equal(ownFirst.data.status,'shipped');assert.equal(ownFirst.data.courierName,'Test Courier');assert.equal(ownFirst.data.trackingId,'TEST-123');
  assert.equal((await call('/customer/orders/'+firstOrderId,'GET',undefined,secondCookie)).status,404);
- const proof={orderId:firstOrderId,email:buyer.email,phone:'9876543210'};
- assert.equal((await call('/orders/track','POST',proof)).status,404);
  const original=(await call('/admin/orders','GET',undefined,true)).data.find(o=>o._id===firstOrderId);
  const retry={customer:{...original.customer,email:second.email},items:original.lines.map(l=>({productId:l.productId,size:l.size,quantity:l.quantity})),requestId:firstOrderId};
  assert.equal((await call('/orders','POST',retry,secondCookie)).status,409);
  const product=(await call('/products')).data[0];
- const order={customer:{name:buyer.name,email:buyer.email,phone:proof.phone,address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID()};
+ const order={customer:{name:buyer.name,email:buyer.email,phone:'9876543210',address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID()};
  assert.equal((await call('/orders','POST',order)).status,401);
  assert.equal((await call('/orders','POST',order,secondCookie)).status,400);
  const placed=await call('/orders','POST',order,firstCookie);assert.equal(placed.status,201);
@@ -107,7 +103,6 @@ test('verified customers can place orders, but cannot impersonate or view other 
  assert.deepEqual((await call('/customer/orders?page=2','GET',undefined,firstCookie)).data.orders,[]);
  assert.deepEqual((await call('/customer/orders','GET',undefined,secondCookie)).data.orders,[]);
  assert.equal((await call('/customer/orders/'+placed.data.orderId,'GET',undefined,secondCookie)).status,404);
- assert.equal((await call('/customer/orders/claim','POST',proof,secondCookie)).status,404);
  const confirmed=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'confirmed',version:0,paymentVerified:true},true);assert.equal(confirmed.status,200);
  const shipAccount=await call('/admin/orders/'+placed.data.orderId,'PATCH',{status:'shipped',version:1,courierName:'Example Courier',trackingId:'ACCOUNT-123'},true);
  assert.equal(shipAccount.status,200);
