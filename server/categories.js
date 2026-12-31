@@ -49,7 +49,7 @@ export function mountCategoryRoutes(app,{repo,admin,fail,catalogWrite}){
   const c=categorySchema.parse(req.body);
   if(await repo.findCategoryBySlug(c.slug))return fail(res,'A category with this slug already exists.',409);
   if((await repo.list('categories')).length>=200)return fail(res,'A maximum of 200 categories is supported.',409);
-  const created=await repo.insert('categories',{...c,_id:randomUUID(),version:0,createdAt:new Date().toISOString()});
+  const created=await repo.insert('categories',{...c,_id:String(await repo.nextSequence('categories')),version:0,createdAt:new Date().toISOString()});
   res.status(201).json(created);
  }));
  app.put('/api/admin/categories/:id',admin,async(req,res)=>catalogWrite(async()=>{

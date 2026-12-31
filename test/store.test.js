@@ -35,7 +35,7 @@ test('verified checkout: authentication, server pricing, idempotency and shippin
  assert.equal((await call('/admin/orders')).status,401);
  const login=await call('/admin/login','POST',{email:'test@example.com',password:'test-password-unique-123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];assert.ok(login.cookie.includes('HttpOnly'));
  assert.equal((await call('/orders','POST',order,true)).status,401);
- const orders=await call('/admin/orders','GET',undefined,true);assert.equal(orders.data.length,1);assert.equal(orders.data[0].customer.email,customer.email);assert.match(orders.data[0].customerId,/^[a-f0-9]{64}$/);
+ const orders=await call('/admin/orders','GET',undefined,true);assert.equal(orders.data.length,1);assert.equal(orders.data[0].customer.email,customer.email);assert.match(orders.data[0].customerId,/^\d+$/);
  const id=r.data.orderId;firstOrderId=id;assert.equal((await call('/admin/orders/'+id,'PATCH',{status:'confirmed',version:0},true)).status,400);
  const shipment={courierName:'Test Courier',trackingId:'TEST-123'};
  const patch=(body,auth=true)=>call('/admin/orders/'+id,'PATCH',body,auth);
@@ -78,7 +78,7 @@ test('verified customers can place orders, but cannot impersonate or view other 
  assert.equal((await verifyCode(other)).status,401);
  assert.equal((await call('/customer/login','POST',{email:buyer.email,password:'wrong-password'})).status,401);
  const login=await call('/customer/login','POST',{email:'TESTBUYER@example.com',password:buyer.password});
- assert.equal(login.status,200);assert.deepEqual(login.data.customer,{name:buyer.name,email:buyer.email});
+ assert.equal(login.status,200);assert.deepEqual(login.data.customer,{name:buyer.name,email:buyer.email,customerNumber:1001});
  const firstCookie=cookieNamed(login,'riwayat_customer');
  assert.equal((await call('/customer/session','GET',undefined,firstCookie)).data.customer.email,buyer.email);
  assert.equal((await call('/customer/orders')).status,401);
@@ -88,7 +88,7 @@ test('verified customers can place orders, but cannot impersonate or view other 
  assert.equal(ownFirst.status,200);assert.equal(ownFirst.data.status,'shipped');assert.equal(ownFirst.data.courierName,'Test Courier');assert.equal(ownFirst.data.trackingId,'TEST-123');
  assert.equal((await call('/customer/orders/'+firstOrderId,'GET',undefined,secondCookie)).status,404);
  const original=(await call('/admin/orders','GET',undefined,true)).data.find(o=>o._id===firstOrderId);
- const retry={customer:{...original.customer,email:second.email},items:original.lines.map(l=>({productId:l.productId,size:l.size,quantity:l.quantity})),requestId:firstOrderId};
+ const retry={customer:{...original.customer,email:second.email},items:original.lines.map(l=>({productId:l.productId,size:l.size,quantity:l.quantity})),requestId:original.requestId};
  assert.equal((await call('/orders','POST',retry,secondCookie)).status,409);
  const product=(await call('/products')).data[0];
  const order={customer:{name:buyer.name,email:buyer.email,phone:'9876543210',address:'Test delivery address',city:'Indore',state:'Madhya Pradesh',pin:'452001'},items:[{productId:product._id,size:product.variants[0].size,quantity:1}],requestId:randomUUID()};
@@ -189,7 +189,7 @@ test('admin WebP uploads require authentication, validate format and preserve op
  const large=Buffer.from(image);large.writeUInt16LE(1700,26);
  assert.equal((await upload(large)).status,400);
  assert.equal((await upload(Buffer.alloc(2*1024*1024+1))).status,413);
- const saved=await upload(image);assert.equal(saved.status,200);assert.match(saved.data.url,/^\/uploads\/[a-f0-9-]+\.webp$/);
+ const saved=await upload(image);assert.equal(saved.status,200);assert.match(saved.data.url,/^\/uploads\/(products|categories)\/[a-f0-9-]+\.webp$/);
  assert.equal(saved.data.bytes,image.length);assert.equal(saved.data.width,900);assert.equal(saved.data.height,1200);
  const retrieved=await fetch(base+saved.data.url);
  assert.equal(retrieved.status,200);assert.match(retrieved.headers.get('content-type'),/image\/webp/);

@@ -24,7 +24,7 @@ function CategoryForm({category,onSaved,onCancel}:{category:Category|null;onSave
   <p className="muted">Storefront URL: /#/shop/{slug||'your-category'}</p>
   {category&&<p className="muted">Changing the slug changes the collection URL, but keeps all assigned products.</p>}
   <label>Description<textarea name="description" maxLength={500} defaultValue={category?.description||''}/></label>
-  <ImageUpload label="Cover image" capacity={1} disabled={busy} onUploaded={setImage} onBlocked={setImageBlocked}/>
+  <ImageUpload label="Cover image" capacity={1} folder="categories" disabled={busy} onUploaded={setImage} onBlocked={setImageBlocked}/>
   <label>Or image URL<input value={image} maxLength={500} placeholder="https://…" onChange={e=>setImage(e.target.value)}/></label>
   {image&&<div className="category-cover-preview"><img src={image} alt="Category cover preview"/><button type="button" onClick={()=>setImage('')}>Remove image</button></div>}
   <label>Display order<input type="number" name="displayOrder" min={0} max={100000} step={1} required defaultValue={category?.displayOrder??100}/></label>

@@ -24,9 +24,9 @@ if(prod&&(!env.PUBLIC_ORIGIN||!env.PUBLIC_ORIGIN.startsWith('https://')||env.ADM
 const shippingPaise=Number(env.SHIPPING_PAISE||0);if(!Number.isSafeInteger(shippingPaise)||shippingPaise<0||shippingPaise>1000000)throw Error('Invalid SHIPPING_PAISE.');
 const whatsapp=(env.WHATSAPP_NUMBER||'').replace(/\D/g,'');if(prod&&!/^91[6-9]\d{9}$/.test(whatsapp))throw Error('Set your Indian business WHATSAPP_NUMBER.');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const uploadDir=path.resolve(env.UPLOAD_DIR||path.join(root,'uploads'));await mkdir(uploadDir,{recursive:true});
+const uploadDir=path.resolve(env.UPLOAD_DIR||path.join(root,'uploads'));await mkdir(path.join(uploadDir,'products'),{recursive:true});await mkdir(path.join(uploadDir,'categories'),{recursive:true});
 const repo=await makeRepository({demo,uri:env.MONGO_URI,dbName:env.MONGO_DB||'riwayat'});
-await migrateCategories(repo);
+if(demo)await migrateCategories(repo);
 const catalogWrite=createCatalogWrite();
 const app=express();if(prod)app.set('trust proxy',1);
 app.disable('x-powered-by');
@@ -60,13 +60,14 @@ app.post('/api/orders',async(req,res,next)=>{
  const customerId=account._id;
  customer.email=account.email;
  const requestHash=createHash('sha256').update(JSON.stringify({customer,items})).digest('hex');
- const existing=await repo.get('orders',requestId);
+ const existing=await repo.findOrderByRequestId(requestId);
  const sameRequest=o=>o.requestHash===requestHash&&o.customerId===customerId;
- const receipt=o=>({orderId:o._id,status:o.status,totalPaise:o.totalPaise});
+ const receipt=o=>({orderId:o._id,...(o.orderNumber?{orderNumber:o.orderNumber}:{}),status:o.status,totalPaise:o.totalPaise});
  if(existing)return sameRequest(existing)?res.json(receipt(existing)):fail(res,'Order request already used.',409);
  let totals;try{totals=calculateOrder(items,await activeProducts(repo),shippingPaise);}catch(e){return fail(res,e.message,409);}
- const order={_id:requestId,requestHash,customer,customerId,...totals,status:'pending_payment',tracking:'',courierName:'',trackingId:'',version:0,createdAt:new Date().toISOString()};
- try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
+ const orderId=String(await repo.nextSequence('orders'));
+ const order={_id:orderId,orderNumber:Number(orderId),requestId,requestHash,customer,customerId,...totals,status:'pending_payment',tracking:'',courierName:'',trackingId:'',version:0,createdAt:new Date().toISOString()};
+ try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.findOrderByRequestId(requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
  try{await saveCustomerAddressIfNew(repo,customerId,customer);}catch(e){console.error('Address auto-save failed',e.message);}
  res.status(201).json(receipt(order));
  if(env.SMTP_HOST&&env.SMTP_FROM){const transport=nodemailer.createTransport({host:env.SMTP_HOST,port:Number(env.SMTP_PORT||587),secure:Number(env.SMTP_PORT)===465,requireTLS:Number(env.SMTP_PORT)!==465,auth:{user:env.SMTP_USER,pass:env.SMTP_PASS}});transport.sendMail({from:env.SMTP_FROM,to:env.ADMIN_EMAIL,subject:'New Riwayat order '+order._id,text:'An order is awaiting confirmation. Open the admin dashboard to review it.'}).catch(e=>console.error('Email notification failed',e.message));}
@@ -75,14 +76,15 @@ app.post('/api/admin/login',limiter(6,15*60*1000),(req,res)=>{const schema=z.obj
 app.post('/api/admin/logout',(_,res)=>res.clearCookie('riwayat_admin',{...cookie,maxAge:undefined}).json({ok:true}));
 app.get('/api/admin/session',admin,(_,res)=>res.json({ok:true}));
 app.get('/api/admin/products',admin,async(_,res)=>res.json(await repo.list('products')));
-app.post('/api/admin/products',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');res.status(201).json(await repo.insert('products',{...p,_id:randomUUID(),version:0,createdAt:new Date().toISOString()}));}));
+app.post('/api/admin/products',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');res.status(201).json(await repo.insert('products',{...p,_id:String(await repo.nextSequence('products')),version:0,createdAt:new Date().toISOString()}));}));
 app.put('/api/admin/products/:id',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);const version=z.number().int().min(0).parse(req.body.version);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');const updated=await repo.update('products',req.params.id,version,p);if(!updated)return fail(res,'Product was modified. Reload and try again.',409);res.json(updated);}));
 app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEBP_BYTES,inflate:false}),async(req,res)=>{
  if(!req.is('image/webp'))return fail(res,'Upload an optimized WebP image.',415);
  const b=req.body;
  let dimensions;try{dimensions=validateWebP(b);}catch(e){return fail(res,e.message);}
- const name=randomUUID()+'.webp';await writeFile(path.join(uploadDir,name),b,{flag:'wx'});
- res.json({url:'/uploads/'+name,bytes:b.length,...dimensions});
+ const folder=req.query.folder==='categories'?'categories':'products';
+ const name=randomUUID()+'.webp';await writeFile(path.join(uploadDir,folder,name),b,{flag:'wx'});
+ res.json({url:'/uploads/'+folder+'/'+name,bytes:b.length,...dimensions});
 });
 app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{

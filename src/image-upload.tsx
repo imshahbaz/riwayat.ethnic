@@ -4,7 +4,7 @@ import {optimizeImage,formatBytes,TARGET_BYTES,type OptimizedImage} from './imag
 
 type PendingImage=OptimizedImage&{id:number;preview:string};
 type UploadedImage=OptimizedImage&{url:string;id:number};
-export function ImageUpload({label,capacity,multiple,disabled,onUploaded,onBlocked}:{label:string;capacity:number;multiple?:boolean;disabled?:boolean;onUploaded:(url:string)=>void;onBlocked:(blocked:boolean)=>void}){
+export function ImageUpload({label,capacity,multiple,disabled,folder='products',onUploaded,onBlocked}:{label:string;capacity:number;multiple?:boolean;disabled?:boolean;folder?:'products'|'categories';onUploaded:(url:string)=>void;onBlocked:(blocked:boolean)=>void}){
  const [pending,setPending]=useState<PendingImage[]>([]),[completed,setCompleted]=useState<UploadedImage[]>([]),[errors,setErrors]=useState<string[]>([]),[working,setWorking]=useState('');
  const previews=useRef(new Set<string>()),nextId=useRef(0),mounted=useRef(true),locked=useRef(false);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;for(const url of previews.current)URL.revokeObjectURL(url);previews.current.clear()}},[]);
@@ -44,7 +44,7 @@ export function ImageUpload({label,capacity,multiple,disabled,onUploaded,onBlock
     if(!mounted.current)return;
     setWorking('Uploading '+(index+1)+' of '+pending.length+'…');
     try{
-     const result=await api<{url:string}>('/admin/uploads',{method:'POST',headers:{'Content-Type':'image/webp'},body:item.blob});
+     const result=await api<{url:string}>('/admin/uploads?folder='+folder,{method:'POST',headers:{'Content-Type':'image/webp'},body:item.blob});
      if(!mounted.current)return;
      onUploaded(result.url);
      release(item.preview);remaining.splice(remaining.findIndex(p=>p.id===item.id),1);

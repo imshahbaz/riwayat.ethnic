@@ -13,7 +13,7 @@ const passwordSchema=z.string().min(8,'Use at least 8 characters.').max(128);
 const loginSchema=z.object({email:emailSchema,password:z.string().min(1).max(128)});
 const registerSchema=z.object({name:z.string().trim().min(2).max(100),email:emailSchema,password:passwordSchema});
 const customerKey=email=>createHash('sha256').update(email).digest('hex');
-const safeCustomer=c=>({name:c.name,email:c.email});
+const safeCustomer=c=>({name:c.name,email:c.email,...(c.customerNumber?{customerNumber:c.customerNumber}:{})});
 
 async function hashPassword(password){
  const salt=randomBytes(16).toString('hex');
@@ -28,7 +28,7 @@ async function verifyPassword(password,stored){
  return expectedBuffer.length===actual.length&&timingSafeEqual(actual,expectedBuffer);
 }
 export const customerOrder=o=>({
- orderId:o._id,status:o.status,tracking:o.tracking||'',courierName:o.courierName||'',trackingId:o.trackingId||'',createdAt:o.createdAt,updatedAt:o.updatedAt||o.createdAt,
+ orderId:o._id,...(o.orderNumber?{orderNumber:o.orderNumber}:{}),status:o.status,tracking:o.tracking||'',courierName:o.courierName||'',trackingId:o.trackingId||'',createdAt:o.createdAt,updatedAt:o.updatedAt||o.createdAt,
  lines:o.lines.map(l=>({name:l.name,size:l.size,quantity:l.quantity,unitPricePaise:l.unitPricePaise,image:l.image})),
  subtotalPaise:o.subtotalPaise,shippingPaise:o.shippingPaise,totalPaise:o.totalPaise
 });
@@ -42,7 +42,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
  async function getCustomer(req){
   let token;
   try{token=jwt.verify(req.cookies[sessionCookie]||'',secret,options);}catch{return null;}
-  if(token.role!=='customer'||token.emailVerified!==true||typeof token.sub!=='string'||! /^[a-f0-9]{64}$/.test(token.sub))return null;
+  if(token.role!=='customer'||token.emailVerified!==true||typeof token.sub!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(token.sub))return null;
   const record=await repo.get('customers',token.sub);return record?.emailVerifiedAt?record:null;
  }
  async function requireCustomer(req,res,next){
@@ -57,13 +57,13 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
  const pending=(res,result)=>res.cookie(verificationCookie,result.token,verificationCookieOptions).status(202).json(result.verification);
  app.post('/api/customer/register',authLimit,handleVerification(async(req,res)=>{
   const p=registerSchema.parse(req.body),id=customerKey(p.email);
-  if(await repo.get('customers',id))return fail(res,'An account with this email already exists. Please sign in to continue.',409);
+  if(await repo.findCustomerByEmail(p.email))return fail(res,'An account with this email already exists. Please sign in to continue.',409);
   const passwordHash=await hashPassword(p.password);
   return pending(res,await verification.start(id,{flow:'register',email:p.email,name:p.name,passwordHash}));
  }));
  app.post('/api/customer/login',authLimit,handleVerification(async(req,res)=>{
   const p=loginSchema.parse(req.body);
-  const record=await repo.get('customers',customerKey(p.email));
+  const record=await repo.findCustomerByEmail(p.email);
   const matches=await verifyPassword(p.password,record?.passwordHash);
   if(!record||!matches)return fail(res,'Invalid email or password.',401);
   if(!record.emailVerifiedAt)return pending(res,await verification.start(record._id,{flow:'legacy',email:record.email,name:record.name,passwordHash:record.passwordHash}));
@@ -80,7 +80,9 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   const verifiedAt=new Date().toISOString();
   let record;
   if(challenge.flow==='register'){
-   record={_id:challenge._id,name:challenge.name,email:challenge.email,passwordHash:challenge.passwordHash,createdAt:verifiedAt,emailVerifiedAt:verifiedAt};
+   if(await repo.findCustomerByEmail(challenge.email))return fail(res,'An account with this email already exists. Please sign in to continue.',409);
+   const customerNumber=await repo.nextSequence('customers');
+   record={_id:String(customerNumber),customerNumber,name:challenge.name,email:challenge.email,passwordHash:challenge.passwordHash,createdAt:verifiedAt,emailVerifiedAt:verifiedAt};
    try{await repo.insert('customers',record);}catch(e){if(e.code===11000)return fail(res,'An account with this email already exists. Please sign in to continue.',409);throw e;}
   }else{
    record=await repo.markEmailVerified(challenge._id,challenge.passwordHash,verifiedAt);
@@ -100,7 +102,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   res.json({orders:orders.slice(0,limit).map(customerOrder),page,hasMore:orders.length>limit});
  });
  app.get('/api/customer/orders/:id',requireCustomer,async(req,res)=>{
-  const id=z.string().uuid('Invalid order reference.').parse(req.params.id);
+  const id=z.string().min(1).max(64).parse(req.params.id);
   const order=await repo.get('orders',id);
   // A reference alone never grants access to another account's orders.
   if(!order||order.customerId!==req.customer._id)return fail(res,'Order not found.',404);
@@ -119,13 +121,13 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   const existing=await repo.listAddressesByCustomer(req.customer._id);
   const isDefault=data.isDefault||existing.length===0;
   const now=new Date().toISOString();
-  const doc={_id:randomUUID(),customerId:req.customer._id,name:data.name,phone:data.phone,address:data.address,city:data.city,state:data.state,pin:data.pin,fingerprint,isDefault,version:0,createdAt:now,updatedAt:now};
+  const doc={_id:String(await repo.nextSequence('addresses')),customerId:req.customer._id,name:data.name,phone:data.phone,address:data.address,city:data.city,state:data.state,pin:data.pin,fingerprint,isDefault,version:0,createdAt:now,updatedAt:now};
   if(isDefault)await repo.clearDefaultAddress(req.customer._id,doc._id);
   await repo.insert('addresses',doc);
   res.status(201).json({address:safeAddress(doc)});
  });
  app.put('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
-  const id=z.string().uuid('Invalid address reference.').parse(req.params.id);
+  const id=z.string().min(1).max(64).parse(req.params.id);
   const existing=await repo.get('addresses',id);
   if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
   const parsed=addressSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
@@ -141,7 +143,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   res.json({address:safeAddress(updated)});
  });
  app.post('/api/customer/addresses/:id/default',requireCustomer,async(req,res)=>{
-  const id=z.string().uuid('Invalid address reference.').parse(req.params.id);
+  const id=z.string().min(1).max(64).parse(req.params.id);
   const existing=await repo.get('addresses',id);
   if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
   await repo.clearDefaultAddress(req.customer._id,id);
@@ -150,7 +152,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   res.json({address:safeAddress(updated)});
  });
  app.delete('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
-  const id=z.string().uuid('Invalid address reference.').parse(req.params.id);
+  const id=z.string().min(1).max(64).parse(req.params.id);
   const existing=await repo.get('addresses',id);
   if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
   const removed=await repo.remove('addresses',id,existing.version);
@@ -168,7 +170,7 @@ export async function saveCustomerAddressIfNew(repo,customerId,addr){
  if(await repo.findAddressByFingerprint(customerId,fingerprint))return null;
  const existing=await repo.listAddressesByCustomer(customerId);
  const now=new Date().toISOString();
- const doc={_id:randomUUID(),customerId,name:addr.name,phone:addr.phone,address:addr.address,city:addr.city,state:addr.state,pin:addr.pin,fingerprint,isDefault:existing.length===0,version:0,createdAt:now,updatedAt:now};
+ const doc={_id:String(await repo.nextSequence('addresses')),customerId,name:addr.name,phone:addr.phone,address:addr.address,city:addr.city,state:addr.state,pin:addr.pin,fingerprint,isDefault:existing.length===0,version:0,createdAt:now,updatedAt:now};
  await repo.insert('addresses',doc);
  return doc;
 }

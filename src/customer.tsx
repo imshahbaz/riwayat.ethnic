@@ -2,10 +2,10 @@ import React,{useEffect,useState} from 'react';
 import {api,json,money} from './api';
 import {indianStates,indianUnionTerritories} from '../server/india-regions.js';
 
-export type Customer={name:string;email:string};
+export type Customer={name:string;email:string;customerNumber?:number};
 export type SavedAddress={_id:string;name:string;phone:string;address:string;city:string;state:string;pin:string;isDefault:boolean;version:number;createdAt:string;updatedAt:string};
 type CustomerOrder={
- orderId:string;status:string;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;updatedAt:string;
+ orderId:string;orderNumber?:number;status:string;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;updatedAt:string;
  lines:{name:string;size:string;quantity:number;unitPricePaise:number;image?:string}[];
  subtotalPaise:number;shippingPaise:number;totalPaise:number;
 };
@@ -45,7 +45,7 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
  return <section className="section narrow customer-page">
   <h1>{returnToCheckout?'Sign in to checkout':'My account'}</h1>
   {customer?<div className="account-panel">
-   <h2>Hello, {customer.name}</h2><p className="muted">{customer.email}</p>
+   <h2>Hello, {customer.name}</h2><p className="muted">{customer.email}{customer.customerNumber?' · Customer #'+customer.customerNumber:''}</p>
    <p>View your order history and delivery updates.</p>
    <div className="customer-actions"><a className="btn" href="#/orders">My orders →</a>{returnToCheckout&&<a className="text-link" href="#/checkout">Back to checkout</a>}<button type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</button></div>
    {error&&<p role="alert" className="error">{error}</p>}
