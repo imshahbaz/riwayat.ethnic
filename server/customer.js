@@ -12,12 +12,6 @@ const passwordSchema=z.string().min(8,'Use at least 8 characters.').max(128);
 const loginSchema=z.object({email:emailSchema,password:z.string().min(1).max(128)});
 const registerSchema=z.object({name:z.string().trim().min(2).max(100),email:emailSchema,password:passwordSchema});
 const lookupSchema=z.object({orderId:z.string().uuid('Invalid order reference.'),email:emailSchema,phone:z.string().regex(/^[6-9]\d{9}$/,'Enter the 10-digit checkout phone number.')});
-// The browser receives a random possession token; only its hash is stored.
-export const guestCookieName='riwayat_guest';
-export const guestCookieOptions=cookie=>({...cookie,maxAge:30*24*60*60*1000});
-export const readGuestToken=req=>typeof req.cookies[guestCookieName]==='string'&&/^[a-f0-9]{64}$/.test(req.cookies[guestCookieName])?req.cookies[guestCookieName]:null;
-export const newGuestToken=()=>randomBytes(32).toString('hex');
-export const guestTokenHash=token=>createHash('sha256').update(token).digest('hex');
 const customerKey=email=>createHash('sha256').update(email).digest('hex');
 const safeCustomer=c=>({name:c.name,email:c.email});
 const equal=(a,b)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
@@ -58,10 +52,6 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   req.customer=c;next();
  }
 
- // Claim only unassigned orders after verified email ownership, including prior browsers.
- async function linkAfterAuth(record){
-  try{await repo.claimVerifiedOrders(record._id,record.email);}catch{console.error('Unable to link verified guest orders');}
- }
  const authLimit=limiter(12,15*60*1000);
  const verificationLimit=limiter(30,15*60*1000);
  const handleVerification=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(e instanceof VerificationError)return fail(res,e.message,e.status);throw e;}};
@@ -78,7 +68,6 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   const matches=await verifyPassword(p.password,record?.passwordHash);
   if(!record||!matches)return fail(res,'Invalid email or password.',401);
   if(!record.emailVerifiedAt)return pending(res,await verification.start(record._id,{flow:'legacy',email:record.email,name:record.name,passwordHash:record.passwordHash}));
-  await linkAfterAuth(record);
   issue(res,record).json({customer:safeCustomer(record)});
  }));
  app.get('/api/customer/verification',async(req,res)=>res.json({verification:await verification.pending(req.cookies[verificationCookie])}));
@@ -98,7 +87,6 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
    record=await repo.markEmailVerified(challenge._id,challenge.passwordHash,verifiedAt);
    if(!record?.emailVerifiedAt)return fail(res,'Account changed. Please sign in again.',409);
   }
-  await linkAfterAuth(record);
   res.clearCookie(verificationCookie,{...verificationCookieOptions,maxAge:undefined});
   issue(res,record).json({customer:safeCustomer(record)});
  }));
@@ -109,7 +97,6 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
  app.get('/api/customer/orders',requireCustomer,async(req,res)=>{
   const page=z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
   const limit=20;
-  await linkAfterAuth(req.customer);
   const orders=await repo.listOrdersByCustomer(req.customer._id,(page-1)*limit,limit+1);
   res.json({orders:orders.slice(0,limit).map(customerOrder),page,hasMore:orders.length>limit});
  });
@@ -120,6 +107,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   if(!order||order.customerId!==req.customer._id)return fail(res,'Order not found.',404);
   res.json(customerOrder(order));
  });
+ // Compatibility only: historical unassigned orders require reference and checkout phone.
  app.post('/api/customer/orders/claim',requireCustomer,limiter(8,15*60*1000),async(req,res)=>{
   const p=lookupSchema.parse(req.body);
   const order=await repo.get('orders',p.orderId);
@@ -129,6 +117,7 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   if(!claimed)return fail(res,'Unable to link order. Refresh and try again.',409);
   res.json(customerOrder(claimed));
  });
+ // Read-only legacy tracking; new orders always require an account.
  app.post('/api/orders/track',limiter(8,15*60*1000),async(req,res)=>{
   const p=lookupSchema.parse(req.body);
   const order=await repo.get('orders',p.orderId);

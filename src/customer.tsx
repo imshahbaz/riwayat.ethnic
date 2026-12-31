@@ -41,7 +41,7 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
  }
  if(customer===undefined)return <section className="section narrow"><p role="status">Checking your session…</p></section>;
  return <section className="section narrow customer-page">
-  <h1>My account</h1>
+  <h1>{returnToCheckout?'Sign in to checkout':'My account'}</h1>
   {customer?<div className="account-panel">
    <h2>Hello, {customer.name}</h2><p className="muted">{customer.email}</p>
    <p>View your order history and delivery updates.</p>
@@ -72,7 +72,7 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
     {error&&<p className="error" role="alert">{error}</p>}
     <button className="btn" type="submit" disabled={busy}>{busy?'Please wait…':register?'Create account →':'Sign in →'}</button>
    </form>
-   <p className="account-note">{returnToCheckout?<a href="#/checkout">Continue with guest checkout →</a>:<a href="#/orders">Track a guest order →</a>}</p>
+   {returnToCheckout&&<p className="account-note">A verified account is required to place an order. <a href="#/bag">Back to your bag</a></p>}
   </div>}
  </section>;
 }
@@ -91,7 +91,7 @@ function OrderDetails({order:o,whatsapp}:{order:CustomerOrder;whatsapp:string}){
  </article>;
 }
 
-function GuestTracking({reference,whatsapp}:{reference:string;whatsapp:string}){
+function LegacyOrderTracking({reference,whatsapp}:{reference:string;whatsapp:string}){
  const [order,setOrder]=useState<CustomerOrder|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function track(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');setOrder(null);
@@ -99,7 +99,7 @@ function GuestTracking({reference,whatsapp}:{reference:string;whatsapp:string}){
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  return <div className="guest-tracking">
-  <div className="account-panel"><h2>Track a guest order</h2><p className="muted">Enter your order reference and the email and mobile number used at checkout.</p>
+  <div className="account-panel"><h2>Track a previous guest order</h2><p className="muted">For orders placed before account-only checkout was introduced. Enter the original order reference, email and mobile number.</p>
    <form className="form" onSubmit={track}>
     <label>Order reference<input name="orderId" defaultValue={reference} placeholder="Your order reference" required maxLength={36} autoComplete="off"/></label>
     <label>Email<input type="email" name="email" autoComplete="email" required maxLength={180}/></label>
@@ -132,6 +132,6 @@ export function MyOrders({customer,reference,whatsapp}:{customer:Customer|null|u
    </a>)}
    {(page>1||orders.hasMore)&&<div className="customer-actions pagination"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page}</span><button disabled={!orders.hasMore} onClick={()=>setPage(p=>p+1)}>Next</button></div>}</>}
   </>:<div className="account-panel"><h2>Order history</h2><p>Sign in to view the orders placed with your account.</p><a className="btn" href="#/account">Sign in / Create account →</a></div>}
-  {customer===null&&<GuestTracking reference={reference} whatsapp={whatsapp}/>}
+  {customer===null&&(reference?<LegacyOrderTracking reference={reference} whatsapp={whatsapp}/>:<details><summary>Track a previous guest order</summary><LegacyOrderTracking reference={reference} whatsapp={whatsapp}/></details>)}
  </section>;
 }

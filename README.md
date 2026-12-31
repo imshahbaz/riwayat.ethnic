@@ -9,9 +9,9 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 - Responsive online storefront
 - Open Jodhpuri, Indo-Western and Celebrity Inspired collections
 - Product browsing and size selection
-- Shopping cart and guest or signed-in checkout
+- Shopping cart and verified-account checkout
 - Customer registration, login, and private order history
-- Guest order tracking and delivery status updates
+- Private order history and delivery status updates
 - Order management with verified manual payment confirmation and courier tracking
 - Product and inventory administration
 - Database-backed category management with cover images, editable URLs, visibility and display order
@@ -30,7 +30,7 @@ Riwayat is a modern e-commerce platform for men's ethnic and occasion wear, brin
 
 The application is under active development. The repository contains the storefront, backend API, and automated tests.
 
-Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. New customers verify their email before the account is created, and existing unverified customers verify on their next sign-in. After verification, matching unassigned guest orders are automatically linked to the account, including orders from other browsers. Unclaimed guest orders still support tracking by reference, checkout email and phone. Existing account-owned orders are preserved. Self-service password recovery is not yet implemented.
+Customer pages: `/#/account` for sign-in or registration and `/#/orders` for order history or guest tracking. New customers verify their email before the account is created, and existing unverified customers verify on their next sign-in. Checkout requires a verified customer session; all new orders are attached to the authenticated account ID and use its verified email. Anonymous and unverified requests are rejected by the API. Previously created guest orders remain available for read-only tracking by reference, checkout email and phone, but are no longer automatically linked by email alone. Existing account-owned orders are preserved. Self-service password recovery is not yet implemented.
 
 ### Email verification
 

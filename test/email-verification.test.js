@@ -64,32 +64,21 @@ test('Brevo strategy sends transactional email; demo strategy forbidden outside 
  const [url,options]=calls[0];assert.equal(url,'https://api.brevo.com/v3/smtp/email');assert.equal(options.method,'POST');assert.equal(options.headers['api-key'],'test-placeholder');
  assert.deepEqual(JSON.parse(options.body),{sender:{email:'sender@example.com',name:'Riwayat'},to:[{email}],subject:'Verification',textContent:'Example message'});
 });
-test('legacy and current guest orders link case-insensitively without reassigning account orders',async()=>{
- const repo=await makeRepository({demo:true});
- await repo.insert('orders',{_id:'legacy',customer:{email:'Test@EXAMPLE.COM'}});
- await repo.insert('orders',{_id:'current',guestEmail:email,guestKey:'key',customer:{email}});
- await repo.insert('orders',{_id:'other',customer:{email:'other@example.com'}});
- await repo.insert('orders',{_id:'owned',customer:{email},customerId:'another-account'});
- await repo.claimVerifiedOrders(id,email);
- assert.equal((await repo.get('orders','legacy')).customerId,id);
- const current=await repo.get('orders','current');assert.equal(current.customerId,id);assert.equal(current.guestKey,undefined);
- assert.equal((await repo.get('orders','other')).customerId,undefined);assert.equal((await repo.get('orders','owned')).customerId,'another-account');
- await repo.close();
-});
-
 test('legacy account needs verification before old sessions or password login can access orders',async()=>{
  const [{default:express},{default:cookieParser},{default:jwt},{scryptSync},{mountCustomerRoutes}] = await Promise.all([import('express'),import('cookie-parser'),import('jsonwebtoken'),import('node:crypto'),import('../server/customer.js')]);
  const repo=await makeRepository({demo:true}),secret='test-only-secret-long-enough-for-session';
+ const legacyGuestId='b9f8b348-034a-4ff8-a9fa-1172125beed4';
  const password='legacy-password',salt='legacy-test-salt';
  const passwordHash=salt+':'+scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:48*1024*1024}).toString('hex');
  await repo.insert('customers',{_id:id,name:'Legacy Customer',email,passwordHash});
  await repo.insert('orders',{_id:'legacy-account-order',customerId:id,status:'confirmed',lines:[],createdAt:new Date().toISOString()});
+ await repo.insert('orders',{_id:legacyGuestId,status:'shipped',guestEmail:email,guestKey:'old-hash',customer:{email:'Test@EXAMPLE.COM',phone:'9876543210'},tracking:'Old Courier / OLD-123',lines:[],createdAt:new Date().toISOString()});
  const app=express();app.use(express.json(),cookieParser());
  const verification=createEmailVerification({repo,secret,provider:new DemoEmailProvider(),demo:true});
  mountCustomerRoutes(app,{repo,secret,cookie:{httpOnly:true,sameSite:'strict',path:'/'},limiter:()=>((req,res,next)=>next()),fail:(res,message,status=400)=>res.status(status).json({error:message}),verification});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
- const base='http://127.0.0.1:'+server.address().port+'/api/customer';
- const call=(path,body,cookie)=>fetch(base+path,{method:body?'POST':'GET',headers:{...(body?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const base='http://127.0.0.1:'+server.address().port+'/api';
+ const call=(path,body,cookie)=>fetch(base+(path==='/orders/track'?'':'/customer')+path,{method:body?'POST':'GET',headers:{...(body?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});
  const oldCookie='riwayat_customer='+jwt.sign({role:'customer'},secret,{algorithm:'HS256',issuer:'riwayat',audience:'customer',subject:id,expiresIn:'7d'});
  try{
   assert.equal((await call('/orders',null,oldCookie)).status,401);
@@ -100,7 +89,16 @@ test('legacy account needs verification before old sessions or password login ca
   const session=verified.headers.getSetCookie().find(c=>c.startsWith('riwayat_customer=')).split(';')[0];
   assert.ok((await repo.get('customers',id)).emailVerifiedAt);
   assert.equal((await call('/orders',null,oldCookie)).status,401);
-  const orders=await call('/orders',null,session);assert.equal(orders.status,200);assert.equal((await orders.json()).orders[0].orderId,'legacy-account-order');
+  const orders=await call('/orders',null,session);assert.equal(orders.status,200);assert.deepEqual((await orders.json()).orders.map(o=>o.orderId),['legacy-account-order']);
   assert.equal((await call('/login',{email,password})).status,200);
+  assert.equal((await repo.get('orders',legacyGuestId)).customerId,undefined);
+  const proof={orderId:legacyGuestId,email,phone:'9876543210'};
+  assert.equal((await call('/orders/'+legacyGuestId,null,session)).status,404);
+  const tracked=await call('/orders/track',proof);assert.equal(tracked.status,200);assert.equal((await tracked.json()).tracking,'Old Courier / OLD-123');
+  assert.equal((await call('/orders/track',{...proof,phone:'9876543211'})).status,404);
+  assert.equal((await call('/orders/claim',{...proof,phone:'9876543211'},session)).status,404);
+  assert.equal((await call('/orders/claim',proof,session)).status,200);
+  assert.equal((await repo.get('orders',legacyGuestId)).customerId,id);
+  assert.equal((await call('/orders/track',proof)).status,404);
  }finally{await new Promise(resolve=>server.close(resolve));await repo.close();}
 });

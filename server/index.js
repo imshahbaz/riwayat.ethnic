@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
 import {makeRepository} from './repository.js';
 import {productSchema,checkoutSchema,calculateOrder,transitions,orderUpdateSchema,shippingUpdate} from './domain.js';
-import {mountCustomerRoutes,normalizeEmail,guestCookieName,guestCookieOptions,readGuestToken,newGuestToken,guestTokenHash} from './customer.js';
+import {mountCustomerRoutes,normalizeEmail} from './customer.js';
 import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './categories.js';
 import {validateWebP,MAX_WEBP_BYTES} from './webp.js';
 import {createEmailProvider,DemoEmailProvider} from './email.js';
@@ -48,24 +48,25 @@ if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900]
 app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});
 app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
 app.get('/api/products',async(_,res)=>res.json((await activeProducts(repo)).map(publicProduct)));
-app.post('/api/orders',limiter(12,15*60*1000),async(req,res)=>{
- const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
- const {customer,items,requestId,accountCheckout}=parsed.data;
+app.post('/api/orders',async(req,res,next)=>{
  const account=await getCustomer(req);
- if(accountCheckout&&!account)return fail(res,'Your session expired. Sign in again or check out as a guest.',401);
- if(account&&normalizeEmail(customer.email)!==account.email)return fail(res,'Use your account email for signed-in checkout.');
- const customerId=account?._id;
- if(account)customer.email=account.email;
+ if(!account)return fail(res,'Please sign in with a verified email to place an order.',401);
+ req.checkoutAccount=account;next();
+},limiter(12,15*60*1000),async(req,res)=>{
+ const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
+ const {customer,items,requestId}=parsed.data;
+ const account=req.checkoutAccount;
+ if(normalizeEmail(customer.email)!==account.email)return fail(res,'Use your verified account email for checkout.');
+ const customerId=account._id;
+ customer.email=account.email;
  const requestHash=createHash('sha256').update(JSON.stringify({customer,items})).digest('hex');
  const existing=await repo.get('orders',requestId);
- const sameRequest=o=>o.requestHash===requestHash&&(o.customerId||null)===(customerId||null);
+ const sameRequest=o=>o.requestHash===requestHash&&o.customerId===customerId;
  const receipt=o=>({orderId:o._id,status:o.status,totalPaise:o.totalPaise});
  if(existing)return sameRequest(existing)?res.json(receipt(existing)):fail(res,'Order request already used.',409);
  let totals;try{totals=calculateOrder(items,await activeProducts(repo),shippingPaise);}catch(e){return fail(res,e.message,409);}
- const guestToken=customerId?null:(readGuestToken(req)||newGuestToken());
- const order={_id:requestId,requestHash,customer,...(customerId?{customerId}:{guestKey:guestTokenHash(guestToken),guestEmail:normalizeEmail(customer.email)}),...totals,status:'pending_payment',tracking:'',courierName:'',trackingId:'',version:0,createdAt:new Date().toISOString()};
+ const order={_id:requestId,requestHash,customer,customerId,...totals,status:'pending_payment',tracking:'',courierName:'',trackingId:'',version:0,createdAt:new Date().toISOString()};
  try{await repo.insert('orders',order);}catch(e){if(e.code===11000){const o=await repo.get('orders',requestId);return o&&sameRequest(o)?res.json(receipt(o)):fail(res,'Order request already used.',409);}throw e;}
- if(guestToken)res.cookie(guestCookieName,guestToken,guestCookieOptions(cookie));
  res.status(201).json(receipt(order));
  if(env.SMTP_HOST&&env.SMTP_FROM){const transport=nodemailer.createTransport({host:env.SMTP_HOST,port:Number(env.SMTP_PORT||587),secure:Number(env.SMTP_PORT)===465,requireTLS:Number(env.SMTP_PORT)!==465,auth:{user:env.SMTP_USER,pass:env.SMTP_PASS}});transport.sendMail({from:env.SMTP_FROM,to:env.ADMIN_EMAIL,subject:'New Riwayat order '+order._id,text:'An order is awaiting confirmation. Open the admin dashboard to review it.'}).catch(e=>console.error('Email notification failed',e.message));}
 });
