@@ -16,7 +16,7 @@ type Config={demo:boolean;whatsapp:string;shippingPaise:number};
 type BagItem={productId:string;size:string;quantity:number};
 type Order={_id:string;orderNumber?:number;status:string;version:number;totalPaise:number;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;customer:{name:string;email:string;phone:string;address:string;city:string;state:string;pin:string;notes:string};lines:{name:string;size:string;quantity:number;unitPricePaise:number}[]};
 const label=(s:string)=>({pending_payment:'Awaiting payment',confirmed:'Confirmed (payment received)',shipped:'Shipped',completed:'Delivered',cancelled:'Cancelled'} as Record<string,string>)[s]||s;
-function readBag():BagItem[]{try{const b=JSON.parse(localStorage.getItem('riwayat-bag')||'[]');return Array.isArray(b)?b.filter(x=>typeof x.productId==='string'&&typeof x.size==='string'&&Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=10):[];}catch{return [];}}
+function readBag():BagItem[]{try{const b=JSON.parse(localStorage.getItem('riwayat-bag')||'[]');return Array.isArray(b)?b.filter(x=>typeof x.productId==='string'&&typeof x.size==='string'&&Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=3):[];}catch{return [];}}
 function useRoute(){const [route,setRoute]=useState(location.hash.slice(1)||'/');useEffect(()=>{const h=()=>{setRoute(location.hash.slice(1)||'/');window.scrollTo(0,0)};window.addEventListener('hashchange',h);return()=>window.removeEventListener('hashchange',h)},[]);return route;}
 function App(){
  const route=useRoute();const [products,setProducts]=useState<Product[]>([]),[collections,setCollections]=useState<Category[]>([]),[config,setConfig]=useState<Config>({demo:false,whatsapp:'',shippingPaise:0}),[error,setError]=useState(''),[loading,setLoading]=useState(true),[bag,setBag]=useState(readBag),[menu,setMenu]=useState(false),[customer,setCustomer]=useState<Customer|null|undefined>(undefined);
@@ -24,7 +24,7 @@ function App(){
  useEffect(()=>{void refresh();api<{customer:Customer|null}>('/customer/session').then(r=>setCustomer(r.customer)).catch(()=>setCustomer(null));},[]);
  useEffect(()=>{localStorage.setItem('riwayat-bag',JSON.stringify(bag))},[bag]);
  useEffect(()=>{setMenu(false)},[route]);
- const add=(p:Product,size:string)=>{const stock=p.variants.find(v=>v.size===size)?.stock;const maxQty=stock===null?10:Math.min(stock||0,10);setBag(old=>{const exists=old.find(v=>v.productId===p._id&&v.size===size);if(exists)return old.map(v=>v===exists?{...v,quantity:Math.min(v.quantity+1,maxQty)}:v);return [...old,{productId:p._id,size,quantity:1}]});location.hash='/bag'};
+ const add=(p:Product,size:string)=>{const stock=p.variants.find(v=>v.size===size)?.stock;const maxQty=stock===null?3:Math.min(stock||0,3);setBag(old=>{const exists=old.find(v=>v.productId===p._id&&v.size===size);if(exists)return old.map(v=>v===exists?{...v,quantity:Math.min(v.quantity+1,maxQty)}:v);return [...old,{productId:p._id,size,quantity:1}]});location.hash='/bag'};
  if(route.startsWith('/admin'))return <Suspense fallback={<Container maxWidth="sm" sx={{py:8,textAlign:'center'}}><Typography color="text.secondary">Loading administration…</Typography></Container>}><Admin config={config} route={route} onChange={refresh}/></Suspense>;
  const selectedCategory=collections.find(c=>route==='/shop/'+c.slug);
  const onHome=route==='/';const count=bag.reduce((s,i)=>s+i.quantity,0);
@@ -236,7 +236,7 @@ function ProductDetail({product:p,loading,onAdd}:{product?:Product;loading:boole
 const resolve=(products:Product[],bag:BagItem[])=>bag.map(i=>({...i,p:products.find(p=>p._id===i.productId)}));
 function Bag({products,bag,setBag,shipping}:{products:Product[];bag:BagItem[];setBag:React.Dispatch<React.SetStateAction<BagItem[]>>;shipping:number}){
  const rows=resolve(products,bag);const subtotal=rows.reduce((s,r)=>s+(r.p?.pricePaise||0)*r.quantity,0);
- const maxFor=(r:{p?:Product;size:string})=>{const s=r.p?.variants.find(v=>v.size===r.size)?.stock;return s===null?10:Math.min(10,s||0);};
+ const maxFor=(r:{p?:Product;size:string})=>{const s=r.p?.variants.find(v=>v.size===r.size)?.stock;return s===null?3:Math.min(3,s||0);};
  const valid=rows.length>0&&rows.every(r=>{if(!r.p)return false;const s=r.p.variants.find(v=>v.size===r.size)?.stock;return s===null||(s!==undefined&&s>=r.quantity);});
  return <Container maxWidth="md" sx={{py:{xs:5,md:8}}}>
   <Typography variant="h2" sx={{mb:4}}>Your bag</Typography>

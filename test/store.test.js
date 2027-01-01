@@ -31,7 +31,7 @@ test('verified checkout: authentication, server pricing, idempotency and shippin
  let r=await call('/orders','POST',{...order,customerId:'spoofed-id',accountCheckout:false},buyerCookie);assert.equal(r.status,201);assert.equal(r.data.totalPaise,product.pricePaise*2+9900);assert.equal(r.data.status,'pending_payment');assert.equal(r.data.customer,undefined);assert.equal(r.cookie,null);
  assert.equal((await call('/orders','POST',order,buyerCookie)).status,200);
  assert.equal((await call('/orders','POST',{...order,customer:{...customer,name:'Other Customer'}},buyerCookie)).status,409);
- assert.equal((await call('/orders','POST',{...order,requestId:randomUUID(),items:[{...item,quantity:10}]},buyerCookie)).status,409);
+ assert.equal((await call('/orders','POST',{...order,requestId:randomUUID(),items:[{...item,quantity:4}]},buyerCookie)).status,400);
  assert.equal((await call('/admin/orders')).status,401);
  const login=await call('/admin/login','POST',{email:'test@example.com',password:'test-password-unique-123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];assert.ok(login.cookie.includes('HttpOnly'));
  assert.equal((await call('/orders','POST',order,true)).status,401);
@@ -62,7 +62,7 @@ test('admin can create and update a product; hidden products stay private',async
  assert.equal((await call('/admin/products/'+r.data._id,'PUT',{...product,version:0,active:true},true)).status,200);
  assert.ok((await call('/products')).data.find(p=>p._id===r.data._id));
 });
-test('duplicate line quantities are combined before stock checks',()=>{const id=randomUUID();assert.throws(()=>calculateOrder([{productId:id,size:'40',quantity:2},{productId:id,size:'40',quantity:2}],[{_id:id,active:true,variants:[{size:'40',stock:3}]}],0),/unavailable/);});
+test('duplicate line quantities are combined before stock checks',()=>{const id=randomUUID();assert.throws(()=>calculateOrder([{productId:id,size:'40',quantity:2},{productId:id,size:'40',quantity:2}],[{_id:id,active:true,variants:[{size:'40',stock:3}]}],0),/maximum of 3/);});
 
 test('verified customers can place orders, but cannot impersonate or view other customers',async()=>{
  const buyer={name:'Test Customer',email:'testbuyer@example.com',password:'unique-test-password'};

@@ -61,11 +61,12 @@ app.get('/api/products',async(req,res)=>{
  const nextCursor=hasMore&&pageRaw.length?pageRaw[pageRaw.length-1].createdAt+'|'+pageRaw[pageRaw.length-1]._id:null;
  res.json({products:pageRaw.map(publicProduct),nextCursor,hasMore});
 });
+ const accountOrderLimit=rateLimit({windowMs:15*60*1000,max:demo?50:5,standardHeaders:'draft-7',legacyHeaders:false,keyGenerator:req=>req.checkoutAccount._id,message:{error:'Too many orders placed. Please try again later.'}});
 app.post('/api/orders',async(req,res,next)=>{
  const account=await getCustomer(req);
  if(!account)return fail(res,'Please sign in with a verified email to place an order.',401);
  req.checkoutAccount=account;next();
-},limiter(12,15*60*1000),async(req,res)=>{
+},limiter(demo?50:5,15*60*1000),accountOrderLimit,async(req,res)=>{
  const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
  const {customer,items,requestId}=parsed.data;
  const account=req.checkoutAccount;
@@ -88,7 +89,17 @@ app.post('/api/orders',async(req,res,next)=>{
 app.post('/api/admin/login',limiter(6,15*60*1000),(req,res)=>{const schema=z.object({email:z.string().max(180),password:z.string().max(256)});const p=schema.safeParse(req.body);if(!p.success||!match(p.data.email.toLowerCase(),env.ADMIN_EMAIL.toLowerCase())||!match(p.data.password,env.ADMIN_PASSWORD))return fail(res,'Invalid credentials.',401);res.cookie('riwayat_admin',jwt.sign({role:'admin'},env.JWT_SECRET,{algorithm:'HS256',issuer:'riwayat',expiresIn:'8h'}),cookie).json({ok:true});});
 app.post('/api/admin/logout',(_,res)=>res.clearCookie('riwayat_admin',{...cookie,maxAge:undefined}).json({ok:true}));
 app.get('/api/admin/session',admin,(_,res)=>res.json({ok:true}));
-app.get('/api/admin/products',admin,async(_,res)=>res.json(await repo.list('products')));
+app.get('/api/admin/products',admin,async(req,res)=>{
+ const cursor=typeof req.query.cursor==='string'?req.query.cursor:'';
+ const hasPaging=req.query.limit!==undefined||req.query.cursor!==undefined;
+ const limit=Math.min(100,Math.max(1,Number(req.query.limit)||20));
+ const rows=await repo.listAdminProducts({cursor:hasPaging?cursor:'',limit:hasPaging?limit+1:0});
+ if(!hasPaging)return res.json(rows);
+ const hasMore=rows.length>limit;
+ const products=hasMore?rows.slice(0,limit):rows;
+ const nextCursor=hasMore&&products.length?products[products.length-1].createdAt+'|'+products[products.length-1]._id:null;
+ res.json({products,nextCursor,hasMore});
+});
 app.post('/api/admin/products',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');res.status(201).json(await repo.insert('products',{...p,_id:String(await repo.nextSequence('products')),version:0,createdAt:new Date().toISOString()}));}));
 app.put('/api/admin/products/:id',admin,async(req,res)=>catalogWrite(async()=>{const p=productSchema.parse(req.body);const version=z.number().int().min(0).parse(req.body.version);if(!await repo.get('categories',p.category))return fail(res,'Select an existing category.');const updated=await repo.update('products',req.params.id,version,p);if(!updated)return fail(res,'Product was modified. Reload and try again.',409);res.json(updated);}));
 app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEBP_BYTES,inflate:false}),async(req,res)=>{

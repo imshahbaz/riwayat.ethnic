@@ -28,10 +28,10 @@ export function addressFingerprint(a){
  const norm=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
  return createHash('sha256').update(JSON.stringify([norm(a.name),norm(a.phone),norm(a.address),norm(a.city),norm(a.state),norm(a.pin)])).digest('hex');
 }
-export const checkoutSchema=z.object({customer:z.object({...addressFields,email:z.string().trim().email().max(180),notes:z.string().trim().max(500).optional().default('')}),items:z.array(z.object({productId:z.string().min(1).max(64),size:z.string().min(1).max(20),quantity:z.number().int().min(1).max(10)})).min(1).max(30),requestId:z.string().uuid()});
+export const checkoutSchema=z.object({customer:z.object({...addressFields,email:z.string().trim().email().max(180),notes:z.string().trim().max(500).optional().default('')}),items:z.array(z.object({productId:z.string().min(1).max(64),size:z.string().min(1).max(20),quantity:z.number().int().min(1).max(3)})).min(1).max(30),requestId:z.string().uuid()});
 export function calculateOrder(items,products,shippingPaise){
  const combined=new Map();
- for(const item of items){const k=JSON.stringify([item.productId,item.size]);const qty=(combined.get(k)?.quantity||0)+item.quantity;if(qty>10)throw Error('A maximum of 10 units per size is allowed.');combined.set(k,{...item,quantity:qty});}
+ for(const item of items){const k=JSON.stringify([item.productId,item.size]);const qty=(combined.get(k)?.quantity||0)+item.quantity;if(qty>3)throw Error('A maximum of 3 units per size is allowed.');combined.set(k,{...item,quantity:qty});}
  const lines=[...combined.values()].map(item=>{const p=products.find(p=>p._id===item.productId&&p.active);const v=p?.variants.find(v=>v.size===item.size);
  if(!p||!v||(v.stock!==null&&v.stock<item.quantity))throw Error('An item is unavailable in the selected size. Please update your bag.');
  return {productId:p._id,name:p.name,size:v.size,quantity:item.quantity,unitPricePaise:p.pricePaise,image:p.images[0]};});
