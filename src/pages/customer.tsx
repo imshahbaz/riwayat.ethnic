@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Alert,Box,Button,Card,Checkbox,Chip,Container,Divider,FormControl,FormControlLabel,InputLabel,ListSubheader,MenuItem,Paper,Select,Stack,Step,StepLabel,Stepper,Tab,Tabs,TextField,Typography} from '@mui/material';
+import {Alert,Avatar,Box,Button,Card,Checkbox,Chip,Container,Divider,FormControl,FormControlLabel,Grid,InputLabel,ListSubheader,MenuItem,Paper,Select,Stack,Step,StepLabel,Stepper,Tab,Tabs,TextField,Typography} from '@mui/material';
 import {api,json,money} from '../lib/api';
 import {indianStates,indianUnionTerritories} from '../../server/lib/india-regions.js';
 
@@ -42,21 +42,32 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
   try{await api('/customer/logout',json('POST',{}));onChange(null);setRegister(false)}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- if(customer===undefined)return <Container maxWidth="md" sx={{py:6}}><Typography color="text.secondary">Checking your session…</Typography></Container>;
- return <Container maxWidth="md" sx={{py:6}}>
-  <Typography variant="h3" sx={{mb:3}}>{returnToCheckout?'Sign in to checkout':'My account'}</Typography>
-  {customer?<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
-   <Typography variant="h5" gutterBottom>Hello, {customer.name}</Typography>
-   <Typography variant="body2" color="text.secondary" sx={{mb:1}}>{customer.email}{customer.customerNumber?' · Customer #'+customer.customerNumber:''}</Typography>
-   <Typography variant="body2" sx={{mb:2}}>View your order history and delivery updates.</Typography>
-   <Stack direction="row" spacing={1.5} sx={{flexWrap:"wrap"}} useFlexGap>
-    <Button variant="contained" href="#/orders">My orders →</Button>
-    {returnToCheckout&&<Button variant="text" href="#/checkout">Back to checkout</Button>}
-    <Button variant="outlined" color="inherit" type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</Button>
-   </Stack>
-   {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
-   <SavedAddresses defaultName={customer.name}/>
-  </Paper>:verification?<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
+ if(customer===undefined)return <Container maxWidth="md" sx={{py:8,textAlign:'center'}}><Typography color="text.secondary">Checking your session…</Typography></Container>;
+ return <Container maxWidth={customer?'md':'sm'} sx={{py:{xs:4,md:7}}}>
+  <Typography variant="overline" color="secondary.main" sx={{fontWeight:700,letterSpacing:2.4}}>RIWAYAT ACCOUNT</Typography>
+  <Typography variant="h3" sx={{mt:0.5,mb:3}}>{returnToCheckout?'Sign in to checkout':'My account'}</Typography>
+  {customer?<Stack spacing={3}>
+   <Paper variant="outlined" sx={{p:{xs:2.5,sm:4}}}>
+    <Stack direction={{xs:'column',sm:'row'}} spacing={2.5} sx={{justifyContent:'space-between',alignItems:{sm:'center'}}}>
+     <Stack direction="row" spacing={2} sx={{alignItems:'center'}}>
+      <Avatar sx={{width:56,height:56,bgcolor:'primary.main',color:'#f4e8ce',fontFamily:'Georgia, serif',fontSize:22}}>{customer.name?.[0]?.toUpperCase()||'R'}</Avatar>
+      <Box>
+       <Typography variant="h5">{customer.name}</Typography>
+       <Typography variant="body2" color="text.secondary">{customer.email}</Typography>
+      </Box>
+     </Stack>
+     <Stack direction="row" spacing={1.5} useFlexGap sx={{flexWrap:'wrap'}}>
+      <Button variant="contained" href="#/orders">My orders →</Button>
+      {returnToCheckout&&<Button variant="outlined" href="#/checkout">Back to checkout</Button>}
+      <Button variant="outlined" color="inherit" type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</Button>
+     </Stack>
+    </Stack>
+    {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
+   </Paper>
+   <Paper variant="outlined" sx={{p:{xs:2.5,sm:4}}}>
+    <SavedAddresses defaultName={customer.name}/>
+   </Paper>
+  </Stack>:verification?<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
    <Typography variant="h5" gutterBottom>Verify your email</Typography>
    <Typography variant="body2" sx={{mb:2}}>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</Typography>
    {verification.demoOtp&&<Alert severity="info" sx={{mb:2}}>Demo verification code: <strong>123456</strong>. No email is sent.</Alert>}
