@@ -47,7 +47,20 @@ const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});
 app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
-app.get('/api/products',async(_,res)=>res.json((await activeProducts(repo)).map(publicProduct)));
+app.get('/api/products',async(req,res)=>{
+ const activeCats=new Set((await repo.list('categories')).filter(c=>c.active).map(c=>c._id));
+ const cat=typeof req.query.category==='string'?req.query.category:'';
+ const categoryIds=cat?(activeCats.has(cat)?[cat]:[]):[...activeCats];
+ const cursor=typeof req.query.cursor==='string'?req.query.cursor:'';
+ const hasPaging=req.query.limit!==undefined||req.query.cursor!==undefined;
+ const limit=Math.min(100,Math.max(1,Number(req.query.limit)||12));
+ const rawRows=await repo.listPublicProducts({categoryIds,cursor:hasPaging?cursor:'',limit:hasPaging?limit+1:0});
+ if(!hasPaging)return res.json(rawRows.map(publicProduct));
+ const hasMore=rawRows.length>limit;
+ const pageRaw=hasMore?rawRows.slice(0,limit):rawRows;
+ const nextCursor=hasMore&&pageRaw.length?pageRaw[pageRaw.length-1].createdAt+'|'+pageRaw[pageRaw.length-1]._id:null;
+ res.json({products:pageRaw.map(publicProduct),nextCursor,hasMore});
+});
 app.post('/api/orders',async(req,res,next)=>{
  const account=await getCustomer(req);
  if(!account)return fail(res,'Please sign in with a verified email to place an order.',401);

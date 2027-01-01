@@ -20,7 +20,7 @@ function readBag():BagItem[]{try{const b=JSON.parse(localStorage.getItem('riwaya
 function useRoute(){const [route,setRoute]=useState(location.hash.slice(1)||'/');useEffect(()=>{const h=()=>{setRoute(location.hash.slice(1)||'/');window.scrollTo(0,0)};window.addEventListener('hashchange',h);return()=>window.removeEventListener('hashchange',h)},[]);return route;}
 function App(){
  const route=useRoute();const [products,setProducts]=useState<Product[]>([]),[collections,setCollections]=useState<Category[]>([]),[config,setConfig]=useState<Config>({demo:false,whatsapp:'',shippingPaise:0}),[error,setError]=useState(''),[loading,setLoading]=useState(true),[bag,setBag]=useState(readBag),[menu,setMenu]=useState(false),[customer,setCustomer]=useState<Customer|null|undefined>(undefined);
- const refresh=()=>Promise.all([api<Product[]>('/products'),api<Config>('/config'),api<Category[]>('/categories')]).then(([p,c,cats])=>{setProducts(p);setConfig(c);setCollections(cats);setError('');}).catch(e=>setError(e.message)).finally(()=>setLoading(false));
+ const refresh=()=>Promise.all([api<{products:Product[]}>('/products?limit=6'),api<Config>('/config'),api<Category[]>('/categories')]).then(([p,c,cats])=>{setProducts(p.products);setConfig(c);setCollections(cats);setError('');}).catch(e=>setError(e.message)).finally(()=>setLoading(false));
  useEffect(()=>{void refresh();api<{customer:Customer|null}>('/customer/session').then(r=>setCustomer(r.customer)).catch(()=>setCustomer(null));},[]);
  useEffect(()=>{localStorage.setItem('riwayat-bag',JSON.stringify(bag))},[bag]);
  useEffect(()=>{setMenu(false)},[route]);
@@ -96,18 +96,7 @@ function App(){
     <Button variant="text" href="#/shop" sx={{mt:4}}>View all pieces →</Button>
    </Container>
   </>}
-  {route.startsWith('/shop')&&<Container maxWidth="xl" sx={{py:{xs:5,md:8}}}>
-   <Box sx={{textAlign:"center",mb:4}}>
-    <Typography variant="overline" color="secondary.main" sx={{letterSpacing:2.4,fontWeight:700}}>RIWAYAT COLLECTIONS</Typography>
-    <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.2rem'},my:1}}>{route==='/shop'?'All collections':selectedCategory?.name||(loading?'Loading collection…':'Collection unavailable')}</Typography>
-    {selectedCategory?.description&&<Typography color="text.secondary">{selectedCategory.description}</Typography>}
-   </Box>
-   <Stack direction="row" spacing={1} sx={{mb:4,justifyContent:"center",flexWrap:"wrap"}} useFlexGap>
-    <Button variant={route==='/shop'?'contained':'outlined'} href="#/shop">All</Button>
-    {collections.map(c=><Button key={c.slug} variant={route==='/shop/'+c.slug?'contained':'outlined'} href={'#/shop/'+c.slug}>{c.name}</Button>)}
-   </Stack>
-   {!loading&&route!=='/shop'&&!selectedCategory?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">This collection is no longer available. <a href="#/shop">Browse all collections</a></Typography></Paper>:<ProductGrid products={products.filter(p=>route==='/shop'||p.category===selectedCategory?._id)} categories={collections} loading={loading}/>}
-  </Container>}
+  {route.startsWith('/shop')&&<ShopPage route={route} collections={collections} loadingMeta={loading} selectedCategory={selectedCategory}/>}
   {route.startsWith('/product/')&&<ProductDetail key={route} product={products.find(p=>p._id===route.split('/').pop())} loading={loading} onAdd={add}/>}
   {route==='/bag'&&<Bag products={products} bag={bag} setBag={setBag} shipping={config.shippingPaise}/>}
   {route==='/checkout'&&(customer===undefined?<Container maxWidth="md" sx={{py:6}}><Typography color="text.secondary">Checking your session…</Typography></Container>:customer?<Checkout key={customer.email} products={products} bag={bag} config={config} customer={customer} clear={()=>setBag([])} onSessionExpired={()=>setCustomer(null)}/>:<Account key="checkout-auth" customer={customer} onChange={setCustomer} returnToCheckout/>)}
@@ -171,6 +160,34 @@ function App(){
   </Stack>
  </Box>
  </Box>;
+}
+function ShopPage({route,collections,loadingMeta,selectedCategory}:{route:string;collections:Category[];loadingMeta:boolean;selectedCategory?:Category}){
+ const [items,setItems]=useState<Product[]>([]),[loading,setLoading]=useState(true),[nextCursor,setNextCursor]=useState<string|null>(null),[hasMore,setHasMore]=useState(false),[cursorStack,setCursorStack]=useState<(string|undefined)[]>([]),[currentCursor,setCurrentCursor]=useState<string|undefined>(undefined);
+ const catId=route==='/shop'?'':selectedCategory?._id;
+ const fetchPage=(cursor?:string)=>{
+  if(route!=='/shop'&&!selectedCategory){setItems([]);setLoading(false);return;}
+  setLoading(true);
+  const url='/products?limit=12'+(catId?'&category='+encodeURIComponent(catId):'')+(cursor?'&cursor='+encodeURIComponent(cursor):'');
+  api<{products:Product[];nextCursor:string|null;hasMore:boolean}>(url).then(r=>{setItems(r.products);setNextCursor(r.nextCursor);setHasMore(r.hasMore)}).catch(()=>{}).finally(()=>setLoading(false));
+ };
+ useEffect(()=>{if(!loadingMeta){setCursorStack([]);setCurrentCursor(undefined);fetchPage(undefined)}},[route,catId,loadingMeta]);
+ const goNext=()=>{if(!hasMore||!nextCursor||loading)return;setCursorStack(s=>[...s,currentCursor]);setCurrentCursor(nextCursor);fetchPage(nextCursor)};
+ const goPrev=()=>{if(!cursorStack.length||loading)return;const prev=cursorStack[cursorStack.length-1];setCursorStack(s=>s.slice(0,-1));setCurrentCursor(prev);fetchPage(prev)};
+ return <Container maxWidth="xl" sx={{py:{xs:5,md:8}}}>
+  <Box sx={{textAlign:"center",mb:4}}>
+   <Typography variant="overline" color="secondary.main" sx={{fontWeight:700,letterSpacing:2.4}}>RIWAYAT COLLECTIONS</Typography>
+   <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.2rem'},my:1}}>{route==='/shop'?'All collections':selectedCategory?.name||(loadingMeta?'Loading collection…':'Collection unavailable')}</Typography>
+   {selectedCategory?.description&&<Typography color="text.secondary">{selectedCategory.description}</Typography>}
+  </Box>
+  <Stack direction="row" spacing={1} useFlexGap sx={{justifyContent:"center",flexWrap:"wrap",mb:4}}>
+   <Button variant={route==='/shop'?'contained':'outlined'} href="#/shop">All</Button>
+   {collections.map(c=><Button key={c.slug} variant={route==='/shop/'+c.slug?'contained':'outlined'} href={'#/shop/'+c.slug}>{c.name}</Button>)}
+  </Stack>
+  {!loadingMeta&&route!=='/shop'&&!selectedCategory?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">This collection is no longer available. <a href="#/shop">Browse all collections</a></Typography></Paper>:<>
+   <ProductGrid products={items} categories={collections} loading={loading||loadingMeta}/>
+   {(cursorStack.length>0||hasMore)&&<Stack direction="row" spacing={2} sx={{justifyContent:'center',alignItems:'center',mt:4}}><Button variant="outlined" size="small" disabled={!cursorStack.length||loading} onClick={goPrev}>← Previous</Button><Typography variant="body2">Page {cursorStack.length+1}</Typography><Button variant="outlined" size="small" disabled={!hasMore||!nextCursor||loading} onClick={goNext}>Next →</Button></Stack>}
+  </>}
+ </Container>;
 }
 function ProductGrid({products,categories,loading}:{products:Product[];categories:Category[];loading:boolean}){
  if(loading)return <Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">Loading collection…</Typography></Paper>;
