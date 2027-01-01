@@ -64,8 +64,8 @@ export default function Admin({config,route,onChange}:{config:Config;route:strin
     <Typography variant="h4">Products &amp; inventory</Typography>
     <Button variant="contained" disabled={!categories.length} onClick={()=>{setNewProduct(true);setEditing(null)}}>+ Add product</Button>
    </Stack>
-   {(editing||newProduct)&&<ProductForm key={editing?editing._id:'new'} product={editing} categories={categories} onClose={()=>{setEditing(null);setNewProduct(false)}} onSaved={()=>{setEditing(null);setNewProduct(false);void reload();onChange()}}/>}
-   <Stack spacing={2}>{products.map(p=><Card key={p._id} sx={{p:2}}>
+   {newProduct&&<ProductForm key="new" product={null} categories={categories} onClose={()=>setNewProduct(false)} onSaved={()=>{setNewProduct(false);void reload();onChange()}}/>}
+   <Stack spacing={2}>{products.map(p=>editing?._id===p._id?<ProductForm key={p._id} product={editing} categories={categories} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);void reload();onChange()}}/>:<Card key={p._id} sx={{p:2}}>
     <Stack direction="row" spacing={2} sx={{alignItems:'center'}}>
      <Box component="img" src={p.images[0]} alt={p.name} sx={{width:75,height:95,objectFit:'cover',flexShrink:0}}/>
      <Box sx={{flex:1,minWidth:0}}>
@@ -73,7 +73,7 @@ export default function Admin({config,route,onChange}:{config:Config;route:strin
       <Typography variant="body2" color="text.secondary">{money(p.pricePaise)} · {p.active&&categories.find(c=>c._id===p.category)?.active?'Visible':'Hidden'} · {categories.find(c=>c._id===p.category)?.name||'Unassigned'}</Typography>
       <Typography variant="caption" color="text.secondary">{[...p.variants].sort((a,b)=>Number(a.size)-Number(b.size)).map(v=>v.size+': '+(v.stock===null?'Unlimited':v.stock===0?'Out of stock':v.stock)).join(' · ')}</Typography>
      </Box>
-     <Button variant="outlined" size="small" onClick={()=>{setEditing(p);setNewProduct(false);window.scrollTo(0,0)}}>Edit</Button>
+     <Button variant="outlined" size="small" onClick={()=>{setEditing(p);setNewProduct(false)}}>Edit</Button>
     </Stack>
    </Card>)}</Stack>
    {!products.length&&<Paper variant="outlined" sx={{p:4,textAlign:'center'}}><Typography color="text.secondary">{categories.length?'Add your first real product.':<>Create a <a href="#/admin/categories">category</a> before adding a product.</>}</Typography></Paper>}
