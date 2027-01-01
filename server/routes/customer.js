@@ -33,7 +33,7 @@ export const customerOrder=o=>({
  subtotalPaise:o.subtotalPaise,shippingPaise:o.shippingPaise,totalPaise:o.totalPaise
 });
 
-export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verification}){
+export function mountCustomerRoutes(app,{repo,secret,cookie,limits,fail,verification}){
  const sessionCookie='riwayat_customer',verificationCookie='riwayat_verify';
  const verificationCookieOptions={...cookie,maxAge:60*60*1000};
  const options={algorithms:['HS256'],issuer:'riwayat',audience:'customer'};
@@ -51,18 +51,16 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   req.customer=c;next();
  }
 
- const authLimit=limiter(12,15*60*1000);
- const registerLimit=limiter(5,15*60*1000);
- const verificationLimit=limiter(10,15*60*1000);
+ const {customerLoginLimit,customerRegisterLimit,verificationLimit}=limits;
  const handleVerification=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(e instanceof VerificationError)return fail(res,e.message,e.status);throw e;}};
  const pending=(res,result)=>res.cookie(verificationCookie,result.token,verificationCookieOptions).status(202).json(result.verification);
- app.post('/api/customer/register',registerLimit,handleVerification(async(req,res)=>{
+ app.post('/api/customer/register',customerRegisterLimit,handleVerification(async(req,res)=>{
   const p=registerSchema.parse(req.body),id=customerKey(p.email);
   if(await repo.findCustomerByEmail(p.email))return fail(res,'An account with this email already exists. Please sign in to continue.',409);
   const passwordHash=await hashPassword(p.password);
   return pending(res,await verification.start(id,{flow:'register',email:p.email,name:p.name,passwordHash}));
  }));
- app.post('/api/customer/login',authLimit,handleVerification(async(req,res)=>{
+ app.post('/api/customer/login',customerLoginLimit,handleVerification(async(req,res)=>{
   const p=loginSchema.parse(req.body);
   const record=await repo.findCustomerByEmail(p.email);
   const matches=await verifyPassword(p.password,record?.passwordHash);

@@ -73,7 +73,8 @@ test('legacy account needs verification before old sessions or password login ca
  await repo.insert('orders',{_id:'legacy-account-order',customerId:id,status:'confirmed',lines:[],createdAt:new Date().toISOString()});
  const app=express();app.use(express.json(),cookieParser());
  const verification=createEmailVerification({repo,secret,provider:new DemoEmailProvider(),demo:true});
- mountCustomerRoutes(app,{repo,secret,cookie:{httpOnly:true,sameSite:'strict',path:'/'},limiter:()=>((req,res,next)=>next()),fail:(res,message,status=400)=>res.status(status).json({error:message}),verification});
+ const noop=(req,res,next)=>next();
+ mountCustomerRoutes(app,{repo,secret,cookie:{httpOnly:true,sameSite:'strict',path:'/'},limits:{customerLoginLimit:noop,customerRegisterLimit:noop,verificationLimit:noop},fail:(res,message,status=400)=>res.status(status).json({error:message}),verification});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
  const base='http://127.0.0.1:'+server.address().port+'/api';
  const call=(path,body,cookie)=>fetch(base+'/customer'+path,{method:body?'POST':'GET',headers:{...(body?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});

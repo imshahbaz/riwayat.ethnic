@@ -1,7 +1,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
+import {createRateLimits} from './lib/rate-limits.js';
 import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer';
 import {randomUUID,timingSafeEqual,createHash} from 'node:crypto';
@@ -39,12 +39,12 @@ app.use('/uploads',express.static(uploadDir,{dotfiles:'deny',index:false,maxAge:
 app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');if(!['GET','HEAD','OPTIONS'].includes(req.method)){const origin=req.get('origin');if(origin&&origin!==(env.PUBLIC_ORIGIN||'http://localhost:5173'))return res.status(403).json({error:'Origin not allowed.'});if(prod&&!origin)return res.status(403).json({error:'Origin required.'});}next();});
 const hash=s=>createHash('sha256').update(s).digest();const match=(a,b)=>timingSafeEqual(hash(a),hash(b));
 const cookie={httpOnly:true,secure:prod,sameSite:'strict',path:'/',maxAge:8*60*60*1000};
-const limiter=(max,windowMs)=>rateLimit({max,windowMs,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Try again later.'}});
 function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'riwayat'});if(t.role!=='admin')throw Error();next();}catch{return res.status(401).json({error:'Sign in as admin.'});}}
 const fail=(res,message,status=400)=>res.status(status).json({error:message});
 mountCategoryRoutes(app,{repo,admin,fail,catalogWrite});
 const verification=createEmailVerification({repo,secret:env.JWT_SECRET,provider:emailProvider,demo:emailProvider instanceof DemoEmailProvider});
-const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limiter,fail,verification});
+const limits=createRateLimits(demo);
+const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limits,fail,verification});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{
@@ -69,12 +69,11 @@ app.get('/api/products',async(req,res)=>{
  const nextCursor=hasMore&&pageRaw.length?pageRaw[pageRaw.length-1].createdAt+'|'+pageRaw[pageRaw.length-1]._id:null;
  res.json({products:pageRaw.map(publicProduct),nextCursor,hasMore});
 });
- const accountOrderLimit=rateLimit({windowMs:15*60*1000,max:demo?50:5,standardHeaders:'draft-7',legacyHeaders:false,keyGenerator:req=>req.checkoutAccount._id,message:{error:'Too many orders placed. Please try again later.'}});
 app.post('/api/orders',async(req,res,next)=>{
  const account=await getCustomer(req);
  if(!account)return fail(res,'Please sign in with a verified email to place an order.',401);
  req.checkoutAccount=account;next();
-},limiter(demo?50:5,15*60*1000),accountOrderLimit,async(req,res)=>{
+},limits.orderIpLimit,limits.orderAccountLimit,async(req,res)=>{
  const parsed=checkoutSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
  const {customer,items,requestId}=parsed.data;
  const account=req.checkoutAccount;
@@ -94,7 +93,7 @@ app.post('/api/orders',async(req,res,next)=>{
  res.status(201).json(receipt(order));
  if(env.SMTP_HOST&&env.SMTP_FROM){const transport=nodemailer.createTransport({host:env.SMTP_HOST,port:Number(env.SMTP_PORT||587),secure:Number(env.SMTP_PORT)===465,requireTLS:Number(env.SMTP_PORT)!==465,auth:{user:env.SMTP_USER,pass:env.SMTP_PASS}});transport.sendMail({from:env.SMTP_FROM,to:env.ADMIN_EMAIL,subject:'New Riwayat order '+order._id,text:'An order is awaiting confirmation. Open the admin dashboard to review it.'}).catch(e=>console.error('Email notification failed',e.message));}
 });
-app.post('/api/admin/login',limiter(6,15*60*1000),(req,res)=>{const schema=z.object({email:z.string().max(180),password:z.string().max(256)});const p=schema.safeParse(req.body);if(!p.success||!match(p.data.email.toLowerCase(),env.ADMIN_EMAIL.toLowerCase())||!match(p.data.password,env.ADMIN_PASSWORD))return fail(res,'Invalid credentials.',401);res.cookie('riwayat_admin',jwt.sign({role:'admin'},env.JWT_SECRET,{algorithm:'HS256',issuer:'riwayat',expiresIn:'8h'}),cookie).json({ok:true});});
+app.post('/api/admin/login',limits.adminLoginLimit,(req,res)=>{const schema=z.object({email:z.string().max(180),password:z.string().max(256)});const p=schema.safeParse(req.body);if(!p.success||!match(p.data.email.toLowerCase(),env.ADMIN_EMAIL.toLowerCase())||!match(p.data.password,env.ADMIN_PASSWORD))return fail(res,'Invalid credentials.',401);res.cookie('riwayat_admin',jwt.sign({role:'admin'},env.JWT_SECRET,{algorithm:'HS256',issuer:'riwayat',expiresIn:'8h'}),cookie).json({ok:true});});
 app.post('/api/admin/logout',(_,res)=>res.clearCookie('riwayat_admin',{...cookie,maxAge:undefined}).json({ok:true}));
 app.get('/api/admin/session',admin,(_,res)=>res.json({ok:true}));
 app.get('/api/admin/products',admin,async(req,res)=>{
