@@ -12,7 +12,7 @@ import {indianStates,indianUnionTerritories} from '../server/lib/india-regions.j
 const Admin=lazy(()=>import('./pages/admin'));
 type Variant={size:string;stock:number|null};
 type Product={_id:string;name:string;category:string;description:string;highlights?:string[];washCare?:string;additionalInfo?:string;productCode?:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
-type Config={demo:boolean;whatsapp:string;shippingPaise:number};
+type Config={demo:boolean;whatsapp:string;shippingPaise:number;googleClientId?:string};
 type BagItem={productId:string;size:string;quantity:number};
 type Order={_id:string;orderNumber?:number;status:string;version:number;totalPaise:number;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;customer:{name:string;email:string;phone:string;address:string;city:string;state:string;pin:string;notes:string};lines:{name:string;size:string;quantity:number;unitPricePaise:number}[]};
 const label=(s:string)=>({pending_payment:'Awaiting payment',confirmed:'Confirmed (payment received)',shipped:'Shipped',completed:'Delivered',cancelled:'Cancelled'} as Record<string,string>)[s]||s;
@@ -99,8 +99,8 @@ function App(){
   {route.startsWith('/shop')&&<ShopPage route={route} collections={collections} loadingMeta={loading} selectedCategory={selectedCategory}/>}
   {route.startsWith('/product/')&&<ProductDetail key={route} product={products.find(p=>p._id===route.split('/').pop())} loading={loading} onAdd={add}/>}
   {route==='/bag'&&<Bag products={products} bag={bag} setBag={setBag} shipping={config.shippingPaise}/>}
-  {route==='/checkout'&&(customer===undefined?<Container maxWidth="md" sx={{py:6}}><Typography color="text.secondary">Checking your session…</Typography></Container>:customer?<Checkout key={customer.email} products={products} bag={bag} config={config} customer={customer} clear={()=>setBag([])} onSessionExpired={()=>setCustomer(null)}/>:<Account key="checkout-auth" customer={customer} onChange={setCustomer} returnToCheckout/>)}
-  {(route==='/account'||route==='/account/checkout')&&<Account key={route} customer={customer} onChange={setCustomer} returnToCheckout={route.endsWith('/checkout')}/>}
+  {route==='/checkout'&&(customer===undefined?<Container maxWidth="md" sx={{py:6}}><Typography color="text.secondary">Checking your session…</Typography></Container>:customer?<Checkout key={customer.email} products={products} bag={bag} config={config} customer={customer} clear={()=>setBag([])} onSessionExpired={()=>setCustomer(null)}/>:<Account key="checkout-auth" customer={customer} onChange={setCustomer} googleClientId={config.googleClientId} returnToCheckout/>)}
+  {(route==='/account'||route==='/account/checkout')&&<Account key={route} customer={customer} onChange={setCustomer} googleClientId={config.googleClientId} returnToCheckout={route.endsWith('/checkout')}/>}
   {(route==='/orders'||route.startsWith('/orders/'))&&<MyOrders key={route+'-'+(customer?.email||'anonymous')} customer={customer} reference={route.startsWith('/orders/')?route.slice(8):''} whatsapp={config.whatsapp}/>}
   {route==='/about'&&<Container maxWidth="md" sx={{py:{xs:5,md:8}}}>
    <Typography variant="overline" color="secondary.main" sx={{letterSpacing:2.4,fontWeight:700}}>ABOUT RIWAYAT</Typography>

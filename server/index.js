@@ -43,8 +43,9 @@ function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'
 const fail=(res,message,status=400)=>res.status(status).json({error:message});
 mountCategoryRoutes(app,{repo,admin,fail,catalogWrite});
 const verification=createEmailVerification({repo,secret:env.JWT_SECRET,provider:emailProvider,demo:emailProvider instanceof DemoEmailProvider});
+const googleClientId=(env.GOOGLE_CLIENT_ID||'').trim();
 const limits=createRateLimits(demo);
-const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limits,fail,verification});
+const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limits,fail,verification,googleClientId});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,...(p.highlights?.length?{highlights:p.highlights}:{}),...(p.washCare?{washCare:p.washCare}:{}),...(p.additionalInfo?{additionalInfo:p.additionalInfo}:{}),...(p.productCode?{productCode:p.productCode}:{}),pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{
@@ -54,7 +55,7 @@ app.get('/api/health',async(_,res)=>{
   res.status(503).json({ok:false,error:'Database unavailable.'});
  }
 });
-app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
+app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise,googleClientId}));
 app.get('/api/products',async(req,res)=>{
  const activeCats=new Set((await repo.list('categories')).filter(c=>c.active).map(c=>c._id));
  const cat=typeof req.query.category==='string'?req.query.category:'';

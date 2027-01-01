@@ -1,9 +1,9 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Avatar,Box,Button,Card,Checkbox,Chip,Container,Divider,FormControl,FormControlLabel,Grid,InputLabel,ListSubheader,MenuItem,Paper,Select,Stack,Step,StepLabel,Stepper,Tab,Tabs,TextField,Typography} from '@mui/material';
 import {api,json,money} from '../lib/api';
 import {indianStates,indianUnionTerritories} from '../../server/lib/india-regions.js';
 
-export type Customer={name:string;email:string;customerNumber?:number};
+export type Customer={name:string;email:string;avatar?:string;customerNumber?:number};
 export type SavedAddress={_id:string;name:string;phone:string;address:string;city:string;state:string;pin:string;isDefault:boolean;version:number;createdAt:string;updatedAt:string};
 type CustomerOrder={
  orderId:string;orderNumber?:number;status:string;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;updatedAt:string;
@@ -17,8 +17,29 @@ const stateLabels:Record<string,string>={pending_payment:'Awaiting payment',conf
 const steps=['pending_payment','confirmed','shipped','completed'];
 const date=(s:string)=>new Date(s).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
 
-export function Account({customer,onChange,returnToCheckout=false}:{customer:Customer|null|undefined;onChange:(c:Customer|null)=>void;returnToCheckout?:boolean}){
+export function Account({customer,onChange,returnToCheckout=false,googleClientId}:{customer:Customer|null|undefined;onChange:(c:Customer|null)=>void;returnToCheckout?:boolean;googleClientId?:string}){
  const [register,setRegister]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[verification,setVerification]=useState<Verification|null>(null),[code,setCode]=useState(''),[resendAt,setResendAt]=useState(0),[expiresAt,setExpiresAt]=useState(0),[now,setNow]=useState(Date.now());
+ const googleRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  if(!googleClientId||customer||verification)return;
+  let cancelled=false;
+  const init=()=>{
+   const g=(window as unknown as {google?:{accounts?:{id?:{initialize:(c:unknown)=>void;renderButton:(el:HTMLElement,o:unknown)=>void}}}}).google?.accounts?.id;
+   if(!g||!googleRef.current)return false;
+   g.initialize({client_id:googleClientId,callback:async(res:{credential?:string})=>{
+    if(!res.credential||cancelled)return;
+    setBusy(true);setError('');
+    try{const r=await api<{customer:Customer}>('/customer/google',json('POST',{credential:res.credential}));if(!cancelled)signedIn(r.customer);}
+    catch(e){if(!cancelled)setError((e as Error).message);}
+    finally{if(!cancelled)setBusy(false);}
+   }});
+   googleRef.current.innerHTML='';
+   g.renderButton(googleRef.current,{theme:'filled_black',shape:'rectangular',size:'large',width:Math.min(400,googleRef.current.clientWidth||360),text:'continue_with'});
+   return true;
+  };
+  if(!init()){const t=setInterval(()=>{if(init())clearInterval(t)},250);return()=>{cancelled=true;clearInterval(t)};}
+  return()=>{cancelled=true};
+ },[googleClientId,customer,verification]);
  function showVerification(v:Verification){const time=Date.now();setVerification(v);setCode('');setNow(time);setResendAt(time+v.resendIn*1000);setExpiresAt(time+v.expiresIn*1000)}
  useEffect(()=>{if(customer!==null)return;let active=true;api<{verification:Verification|null}>('/customer/verification').then(r=>{if(active&&r.verification)showVerification(r.verification)}).catch(()=>{});return()=>{active=false}},[customer]);
  useEffect(()=>{if(!verification)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[verification]);
@@ -50,7 +71,7 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
    <Paper variant="outlined" sx={{p:{xs:2.5,sm:4}}}>
     <Stack direction={{xs:'column',sm:'row'}} spacing={2.5} sx={{justifyContent:'space-between',alignItems:{sm:'center'}}}>
      <Stack direction="row" spacing={2} sx={{alignItems:'center'}}>
-      <Avatar sx={{width:56,height:56,bgcolor:'primary.main',color:'#f4e8ce',fontFamily:'Georgia, serif',fontSize:22}}>{customer.name?.[0]?.toUpperCase()||'R'}</Avatar>
+      <Avatar src={customer.avatar||undefined} sx={{width:56,height:56,bgcolor:'primary.main',color:'#f4e8ce',fontFamily:'Georgia, serif',fontSize:22}}>{customer.name?.[0]?.toUpperCase()||'R'}</Avatar>
       <Box>
        <Typography variant="h5">{customer.name}</Typography>
        <Typography variant="body2" color="text.secondary">{customer.email}</Typography>
@@ -67,35 +88,39 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
    <Paper variant="outlined" sx={{p:{xs:2.5,sm:4}}}>
     <SavedAddresses defaultName={customer.name}/>
    </Paper>
-  </Stack>:verification?<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
+  </Stack>:verification?<Paper variant="outlined" sx={{p:{xs:3,sm:5},mb:3,borderTop:'3px solid',borderTopColor:'secondary.main'}}>
    <Typography variant="h5" gutterBottom>Verify your email</Typography>
-   <Typography variant="body2" sx={{mb:2}}>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</Typography>
+   <Typography variant="body2" color="text.secondary" sx={{mb:2.5}}>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</Typography>
    {verification.demoOtp&&<Alert severity="info" sx={{mb:2}}>Demo verification code: <strong>123456</strong>. No email is sent.</Alert>}
    <Stack component="form" spacing={2} onSubmit={verify}>
     <TextField label="Verification code" autoFocus autoComplete="one-time-code" slotProps={{htmlInput:{inputMode:"numeric",pattern:"[0-9]{6}",maxLength:6,style:{fontSize:"1.4rem",letterSpacing:"0.4em",textAlign:"center"}}}} required value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} placeholder="000000"/>
     <Typography variant="caption" color="text.secondary">{expiresSeconds?'Code expires in '+Math.floor(expiresSeconds/60)+':'+String(expiresSeconds%60).padStart(2,'0'):'Code expired. Request a new one.'}</Typography>
     {error&&<Alert severity="error">{error}</Alert>}
-    <Button variant="contained" type="submit" disabled={busy||code.length!==6||!expiresSeconds}>{busy?'Please wait…':'Verify email →'}</Button>
+    <Button variant="contained" size="large" type="submit" disabled={busy||code.length!==6||!expiresSeconds}>{busy?'Please wait…':'Verify email →'}</Button>
    </Stack>
-   <Stack direction="row" spacing={1.5} sx={{mt:2}}>
+   <Stack direction="row" spacing={1.5} sx={{mt:2.5}}>
     <Button variant="outlined" size="small" type="button" disabled={busy||resendSeconds>0} onClick={resend}>{resendSeconds?'Resend code in '+resendSeconds+'s':'Resend code'}</Button>
     <Button variant="text" size="small" type="button" disabled={busy} onClick={cancelVerification}>Use a different email</Button>
    </Stack>
-  </Paper>:<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
-   <Tabs value={register?1:0} onChange={(_,v)=>{setRegister(v===1);setError('')}} sx={{mb:3,borderBottom:1,borderColor:'divider'}}>
+  </Paper>:<Paper variant="outlined" sx={{p:{xs:3,sm:5},mb:3,borderTop:'3px solid',borderTopColor:'secondary.main'}}>
+   <Tabs variant="fullWidth" value={register?1:0} onChange={(_,v)=>{setRegister(v===1);setError('')}} sx={{mb:3,borderBottom:1,borderColor:'divider'}}>
     <Tab label="Sign in" disabled={busy}/>
     <Tab label="Create account" disabled={busy}/>
    </Tabs>
-   <Stack component="form" spacing={2} onSubmit={submit} key={String(register)}>
-    <Typography variant="h5">{register?'Create your account':'Welcome back'}</Typography>
+   {googleClientId&&<><Box ref={googleRef} sx={{display:'flex',justifyContent:'center'}}/><Divider sx={{my:3}}>or</Divider></>}
+   <Stack component="form" spacing={2.25} onSubmit={submit} key={String(register)}>
+    <Box>
+     <Typography variant="h5" gutterBottom>{register?'Create your account':'Welcome back'}</Typography>
+     <Typography variant="body2" color="text.secondary">{register?'Create an account for faster checkout and order tracking.':'Access your orders, delivery updates and saved addresses.'}</Typography>
+    </Box>
     {register&&<TextField label="Full name" name="name" autoComplete="name" required slotProps={{htmlInput:{minLength:2,maxLength:100}}}/>}
     <TextField label="Email" name="email" type="email" autoComplete="username" slotProps={{htmlInput:{maxLength:180}}} required/>
     <TextField label="Password" name="password" type="password" autoComplete={register?'new-password':'current-password'} slotProps={{htmlInput:{minLength:register?8:1,maxLength:128}}} required/>
     {register&&<Typography variant="caption" color="text.secondary">Choose a unique password with at least 8 characters.</Typography>}
     {error&&<Alert severity="error">{error}</Alert>}
-    <Button variant="contained" type="submit" disabled={busy}>{busy?'Please wait…':register?'Create account →':'Sign in →'}</Button>
+    <Button variant="contained" size="large" type="submit" disabled={busy} sx={{height:40}}>{busy?'Please wait…':register?'Create account →':'Sign in →'}</Button>
    </Stack>
-   {returnToCheckout&&<Typography variant="body2" color="text.secondary" sx={{mt:2}}>A verified account is required to place an order. <a href="#/bag">Back to your bag</a></Typography>}
+   {returnToCheckout&&<Typography variant="body2" color="text.secondary" sx={{mt:2.5,textAlign:'center'}}>A verified account is required to place an order. <a href="#/bag">Back to your bag</a></Typography>}
   </Paper>}
  </Container>;
 }

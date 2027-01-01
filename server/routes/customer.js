@@ -1,6 +1,7 @@
 import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import jwt from 'jsonwebtoken';
+import {OAuth2Client} from 'google-auth-library';
 import {z} from 'zod';
 import {VerificationError} from '../services/email-verification.js';
 import {addressSchema,addressFingerprint} from '../lib/domain.js';
@@ -13,7 +14,7 @@ const passwordSchema=z.string().min(8,'Use at least 8 characters.').max(128);
 const loginSchema=z.object({email:emailSchema,password:z.string().min(1).max(128)});
 const registerSchema=z.object({name:z.string().trim().min(2).max(100),email:emailSchema,password:passwordSchema});
 const customerKey=email=>createHash('sha256').update(email).digest('hex');
-const safeCustomer=c=>({name:c.name,email:c.email,...(c.customerNumber?{customerNumber:c.customerNumber}:{})});
+const safeCustomer=c=>({name:c.name,email:c.email,...(c.avatar?{avatar:c.avatar}:{}),...(c.customerNumber?{customerNumber:c.customerNumber}:{})});
 
 async function hashPassword(password){
  const salt=randomBytes(16).toString('hex');
@@ -33,7 +34,7 @@ export const customerOrder=o=>({
  subtotalPaise:o.subtotalPaise,shippingPaise:o.shippingPaise,totalPaise:o.totalPaise
 });
 
-export function mountCustomerRoutes(app,{repo,secret,cookie,limits,fail,verification}){
+export function mountCustomerRoutes(app,{repo,secret,cookie,limits,fail,verification,googleClientId=''}){
  const sessionCookie='riwayat_customer',verificationCookie='riwayat_verify';
  const verificationCookieOptions={...cookie,maxAge:60*60*1000};
  const options={algorithms:['HS256'],issuer:'riwayat',audience:'customer'};
@@ -68,6 +69,29 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limits,fail,verifica
   if(!record.emailVerifiedAt)return pending(res,await verification.start(record._id,{flow:'legacy',email:record.email,name:record.name,passwordHash:record.passwordHash}));
   issue(res,record).json({customer:safeCustomer(record)});
  }));
+ const googleClient=googleClientId?new OAuth2Client(googleClientId):null;
+ app.post('/api/customer/google',customerLoginLimit,async(req,res)=>{
+  if(!googleClient)return fail(res,'Google sign-in is not configured.',503);
+  const {credential}=z.object({credential:z.string().min(10).max(4096)}).parse(req.body);
+  let payload;
+  try{
+   const ticket=await googleClient.verifyIdToken({idToken:credential,audience:googleClientId});
+   payload=ticket.getPayload();
+  }catch{return fail(res,'Invalid Google sign-in token.',401);}
+  if(!payload?.email||payload.email_verified!==true)return fail(res,'Google account email is not verified.',401);
+  const email=normalizeEmail(payload.email);
+  const now=new Date().toISOString();
+  let record=await repo.findCustomerByEmail(email);
+  if(!record){
+   const customerNumber=await repo.nextSequence('customers');
+   const name=(payload.name||email.split('@')[0]).trim().slice(0,100);
+   record={_id:String(customerNumber),customerNumber,name,email,avatar:payload.picture||'',authProvider:'google',passwordHash:null,createdAt:now,emailVerifiedAt:now,lastLoginAt:now};
+   try{await repo.insert('customers',record);}catch(e){if(e.code===11000)record=await repo.findCustomerByEmail(email);else throw e;}
+  }else if(!record.emailVerifiedAt){
+   record=await repo.markEmailVerified(record._id,record.passwordHash,now)||record;
+  }
+  issue(res,record).json({customer:safeCustomer(record)});
+ });
  app.get('/api/customer/verification',async(req,res)=>res.json({verification:await verification.pending(req.cookies[verificationCookie])}));
  app.post('/api/customer/verification/resend',verificationLimit,handleVerification(async(req,res)=>{
   return pending(res,await verification.resend(req.cookies[verificationCookie]));
@@ -90,6 +114,13 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limits,fail,verifica
   res.clearCookie(verificationCookie,{...verificationCookieOptions,maxAge:undefined});
   issue(res,record).json({customer:safeCustomer(record)});
  }));
+ app.post('/api/customer/password',requireCustomer,async(req,res)=>{
+  const {password}=z.object({password:passwordSchema}).parse(req.body);
+  const passwordHash=await hashPassword(password);
+  const updated=await repo.setCustomerPassword(req.customer._id,passwordHash);
+  if(!updated)return fail(res,'Account not found.',404);
+  res.json({customer:safeCustomer(updated)});
+ });
  app.post('/api/customer/logout',(_,res)=>res.clearCookie(verificationCookie,{...verificationCookieOptions,maxAge:undefined}).clearCookie(sessionCookie,{...customerCookie,maxAge:undefined}).json({ok:true}));
  app.get('/api/customer/session',async(req,res)=>{
   const c=await getCustomer(req);res.json({customer:c?safeCustomer(c):null});
