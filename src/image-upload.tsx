@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {Alert,Box,Button,Paper,Stack,Typography} from '@mui/material';
 import {api} from './api';
 import {optimizeImage,formatBytes,TARGET_BYTES,type OptimizedImage} from './image-compression.js';
 
@@ -57,14 +58,18 @@ export function ImageUpload({label,capacity,multiple,disabled,folder='products',
   const percent=Math.round((1-im.compressedBytes/im.originalBytes)*100);
   return <><p className="muted">{im.originalWidth} × {im.originalHeight} → {im.width} × {im.height} px</p><p><strong>{formatBytes(im.originalBytes)}</strong> → <strong>{formatBytes(im.compressedBytes)} WebP</strong></p><p className={percent>0?'image-savings':'muted'}>{percent>0?percent+'% smaller':percent<0?-percent+'% larger (WebP conversion)':'Same size'}{im.compressedBytes>TARGET_BYTES?' · Above 400 KB target':''}</p></>;
  };
- return <div className="image-upload">
-  <label>{label}<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple={multiple} disabled={disabled||!!working||capacity<=pending.length} onChange={select}/></label>
-  <p className="muted">JPEG, PNG or WebP up to 20 MB each. Images are resized and compressed in your browser; only the optimized WebP is uploaded.</p>
-  {working&&<p className="notice" role="status">{working}</p>}
-  {pending.length>0&&<div className="image-preview-list">{pending.map(im=><div className="image-preview-row" key={im.id}>
-   <img src={im.preview} alt={'Optimized preview of '+im.name}/><div><strong>{im.name}</strong>{stats(im)}<button type="button" disabled={!!working||disabled} onClick={()=>discard(im)}>Remove</button></div>
-  </div>)}<button className="btn" type="button" disabled={!!working||disabled} onClick={upload}>Upload optimized {pending.length===1?'image':pending.length+' images'}</button></div>}
-  {errors.length>0&&<div className="notice error" role="alert">{errors.map((e,i)=><p key={i}>{e}</p>)}</div>}
-  {completed.length>0&&<details className="image-upload-results"><summary>Compression results ({completed.length})</summary>{completed.map(im=><div className="image-upload-result" key={im.id}><strong>{im.name}</strong>{stats(im)}</div>)}</details>}
- </div>;
+ return <Paper variant="outlined" sx={{p:2}}>
+  <Stack spacing={1.5}>
+   <Typography variant="subtitle2" sx={{fontWeight:600}}>{label}</Typography>
+   <Box><Button variant="outlined" component="label" disabled={disabled||!!working||capacity<=pending.length}>Choose image(s)<input hidden type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple={multiple} onChange={select}/></Button></Box>
+   <Typography variant="caption" color="text.secondary">JPEG, PNG or WebP up to 20 MB each. Images are resized and compressed in your browser; only the optimized WebP is uploaded.</Typography>
+   {working&&<Alert severity="info">{working}</Alert>}
+   {pending.length>0&&<Stack spacing={1}>{pending.map(im=><Stack key={im.id} direction="row" spacing={1.5} sx={{alignItems:"center",pt:1,borderTop:'1px solid',borderColor:'divider'}}>
+    <Box component="img" src={im.preview} alt={'Optimized preview of '+im.name} sx={{width:76,height:100,objectFit:'contain',bgcolor:'#f1e9dc',flexShrink:0}}/>
+    <Box sx={{minWidth:0,flex:1}}><Typography variant="body2" sx={{fontWeight:600}} noWrap>{im.name}</Typography>{stats(im)}<Button size="small" color="inherit" disabled={!!working||disabled} onClick={()=>discard(im)}>Remove</Button></Box>
+   </Stack>)}<Box><Button variant="contained" type="button" disabled={!!working||disabled} onClick={upload}>Upload optimized {pending.length===1?'image':pending.length+' images'}</Button></Box></Stack>}
+   {errors.length>0&&<Alert severity="error">{errors.map((e,i)=><div key={i}>{e}</div>)}</Alert>}
+   {completed.length>0&&<Typography variant="caption" color="success.main">Uploaded {completed.length} optimized image(s).</Typography>}
+  </Stack>
+ </Paper>;
 }

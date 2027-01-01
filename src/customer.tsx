@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {Alert,Box,Button,Card,Checkbox,Chip,Container,Divider,FormControl,FormControlLabel,InputLabel,ListSubheader,MenuItem,Paper,Select,Stack,Step,StepLabel,Stepper,Tab,Tabs,TextField,Typography} from '@mui/material';
 import {api,json,money} from './api';
 import {indianStates,indianUnionTerritories} from '../server/india-regions.js';
 
@@ -41,57 +42,79 @@ export function Account({customer,onChange,returnToCheckout=false}:{customer:Cus
   try{await api('/customer/logout',json('POST',{}));onChange(null);setRegister(false)}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- if(customer===undefined)return <section className="section narrow"><p role="status">Checking your session…</p></section>;
- return <section className="section narrow customer-page">
-  <h1>{returnToCheckout?'Sign in to checkout':'My account'}</h1>
-  {customer?<div className="account-panel">
-   <h2>Hello, {customer.name}</h2><p className="muted">{customer.email}{customer.customerNumber?' · Customer #'+customer.customerNumber:''}</p>
-   <p>View your order history and delivery updates.</p>
-   <div className="customer-actions"><a className="btn" href="#/orders">My orders →</a>{returnToCheckout&&<a className="text-link" href="#/checkout">Back to checkout</a>}<button type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</button></div>
-   {error&&<p role="alert" className="error">{error}</p>}
+ if(customer===undefined)return <Container maxWidth="md" sx={{py:6}}><Typography color="text.secondary">Checking your session…</Typography></Container>;
+ return <Container maxWidth="md" sx={{py:6}}>
+  <Typography variant="h3" sx={{mb:3}}>{returnToCheckout?'Sign in to checkout':'My account'}</Typography>
+  {customer?<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
+   <Typography variant="h5" gutterBottom>Hello, {customer.name}</Typography>
+   <Typography variant="body2" color="text.secondary" sx={{mb:1}}>{customer.email}{customer.customerNumber?' · Customer #'+customer.customerNumber:''}</Typography>
+   <Typography variant="body2" sx={{mb:2}}>View your order history and delivery updates.</Typography>
+   <Stack direction="row" spacing={1.5} sx={{flexWrap:"wrap"}} useFlexGap>
+    <Button variant="contained" href="#/orders">My orders →</Button>
+    {returnToCheckout&&<Button variant="text" href="#/checkout">Back to checkout</Button>}
+    <Button variant="outlined" color="inherit" type="button" disabled={busy} onClick={logout}>{busy?'Signing out…':'Sign out'}</Button>
+   </Stack>
+   {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
    <SavedAddresses defaultName={customer.name}/>
-  </div>:verification?<div className="account-panel verification-panel">
-   <h2>Verify your email</h2>
-   <p>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</p>
-   {verification.demoOtp&&<p className="notice">Demo verification code: <strong>123456</strong>. No email is sent.</p>}
-   <form className="form" onSubmit={verify}>
-    <label>Verification code<input className="otp-input" autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} placeholder="000000"/></label>
-    <p className="muted">{expiresSeconds? 'Code expires in '+Math.floor(expiresSeconds/60)+':'+String(expiresSeconds%60).padStart(2,'0'):'Code expired. Request a new one.'}</p>
-    {error&&<p className="error" role="alert">{error}</p>}
-    <button className="btn" disabled={busy||code.length!==6||!expiresSeconds}>{busy?'Please wait…':'Verify email →'}</button>
-   </form>
-   <div className="customer-actions"><button type="button" disabled={busy||resendSeconds>0} onClick={resend}>{resendSeconds?'Resend code in '+resendSeconds+'s':'Resend code'}</button><button type="button" disabled={busy} onClick={cancelVerification}>Use a different email</button></div>
-  </div>:<div className="account-panel">
-   <div className="account-tabs" aria-label="Account access">
-    <button type="button" className={!register?'active':''} aria-pressed={!register} disabled={busy} onClick={()=>{setRegister(false);setError('')}}>Sign in</button>
-    <button type="button" className={register?'active':''} aria-pressed={register} disabled={busy} onClick={()=>{setRegister(true);setError('')}}>Create account</button>
-   </div>
-   <form className="form" onSubmit={submit} key={String(register)}>
-    <h2>{register?'Create your account':'Welcome back'}</h2>
-    {register&&<label>Full name<input name="name" autoComplete="name" required minLength={2} maxLength={100}/></label>}
-    <label>Email<input name="email" type="email" autoComplete="username" maxLength={180} required/></label>
-    <label>Password<input name="password" type="password" autoComplete={register?'new-password':'current-password'} minLength={register?8:1} maxLength={128} required/></label>
-    {register&&<p className="muted">Choose a unique password with at least 8 characters.</p>}
-    {error&&<p className="error" role="alert">{error}</p>}
-    <button className="btn" type="submit" disabled={busy}>{busy?'Please wait…':register?'Create account →':'Sign in →'}</button>
-   </form>
-   {returnToCheckout&&<p className="account-note">A verified account is required to place an order. <a href="#/bag">Back to your bag</a></p>}
-  </div>}
- </section>;
+  </Paper>:verification?<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
+   <Typography variant="h5" gutterBottom>Verify your email</Typography>
+   <Typography variant="body2" sx={{mb:2}}>Enter the 6-digit code sent to <strong>{verification.email}</strong>.</Typography>
+   {verification.demoOtp&&<Alert severity="info" sx={{mb:2}}>Demo verification code: <strong>123456</strong>. No email is sent.</Alert>}
+   <Stack component="form" spacing={2} onSubmit={verify}>
+    <TextField label="Verification code" autoFocus autoComplete="one-time-code" slotProps={{htmlInput:{inputMode:"numeric",pattern:"[0-9]{6}",maxLength:6,style:{fontSize:"1.4rem",letterSpacing:"0.4em",textAlign:"center"}}}} required value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))} placeholder="000000"/>
+    <Typography variant="caption" color="text.secondary">{expiresSeconds?'Code expires in '+Math.floor(expiresSeconds/60)+':'+String(expiresSeconds%60).padStart(2,'0'):'Code expired. Request a new one.'}</Typography>
+    {error&&<Alert severity="error">{error}</Alert>}
+    <Button variant="contained" type="submit" disabled={busy||code.length!==6||!expiresSeconds}>{busy?'Please wait…':'Verify email →'}</Button>
+   </Stack>
+   <Stack direction="row" spacing={1.5} sx={{mt:2}}>
+    <Button variant="outlined" size="small" type="button" disabled={busy||resendSeconds>0} onClick={resend}>{resendSeconds?'Resend code in '+resendSeconds+'s':'Resend code'}</Button>
+    <Button variant="text" size="small" type="button" disabled={busy} onClick={cancelVerification}>Use a different email</Button>
+   </Stack>
+  </Paper>:<Paper variant="outlined" sx={{p:{xs:2.5,sm:4},mb:3}}>
+   <Tabs value={register?1:0} onChange={(_,v)=>{setRegister(v===1);setError('')}} sx={{mb:3,borderBottom:1,borderColor:'divider'}}>
+    <Tab label="Sign in" disabled={busy}/>
+    <Tab label="Create account" disabled={busy}/>
+   </Tabs>
+   <Stack component="form" spacing={2} onSubmit={submit} key={String(register)}>
+    <Typography variant="h5">{register?'Create your account':'Welcome back'}</Typography>
+    {register&&<TextField label="Full name" name="name" autoComplete="name" required slotProps={{htmlInput:{minLength:2,maxLength:100}}}/>}
+    <TextField label="Email" name="email" type="email" autoComplete="username" slotProps={{htmlInput:{maxLength:180}}} required/>
+    <TextField label="Password" name="password" type="password" autoComplete={register?'new-password':'current-password'} slotProps={{htmlInput:{minLength:register?8:1,maxLength:128}}} required/>
+    {register&&<Typography variant="caption" color="text.secondary">Choose a unique password with at least 8 characters.</Typography>}
+    {error&&<Alert severity="error">{error}</Alert>}
+    <Button variant="contained" type="submit" disabled={busy}>{busy?'Please wait…':register?'Create account →':'Sign in →'}</Button>
+   </Stack>
+   {returnToCheckout&&<Typography variant="body2" color="text.secondary" sx={{mt:2}}>A verified account is required to place an order. <a href="#/bag">Back to your bag</a></Typography>}
+  </Paper>}
+ </Container>;
 }
 
 function OrderDetails({order:o,whatsapp}:{order:CustomerOrder;whatsapp:string}){
  const stage=steps.indexOf(o.status);
- return <article className="customer-order">
-  <div className="customer-order-head"><div><h2>Order details</h2><p className="muted">Placed on {date(o.createdAt)}</p></div><span className={'order-status '+o.status}>{stateLabels[o.status]||o.status}</span></div>
-  <p className="order-reference">Reference: <strong>{o.orderId}</strong></p>
-  {o.status==='cancelled'?<p className="notice">This order has been cancelled. Contact Riwayat if you need help.</p>:<ol className="order-progress" aria-label="Order progress">{steps.map((step,i)=><li key={step} className={i<=stage?'reached':''} aria-current={i===stage?'step':undefined}><span aria-hidden="true">{i<=stage?'✓':'○'}</span>{stateLabels[step]}</li>)}</ol>}
-  {o.status==='pending_payment'&&<p className="muted">We will confirm availability and send payment instructions on WhatsApp.</p>}
-  {(o.status==='shipped'||o.status==='completed')&&(o.courierName||o.trackingId)?<div className="tracking-note"><strong>Shipping details</strong>{o.courierName&&<p>Courier: {o.courierName}</p>}{o.trackingId&&<p>Tracking ID: {o.trackingId}</p>}</div>:o.tracking&&<div className="tracking-note"><strong>Courier / tracking</strong><p>{o.tracking}</p></div>}
-  {o.lines.map((l,i)=><div className="customer-order-line" key={i}>{l.image&&<img src={l.image} alt="" loading="lazy"/>}<div><strong>{l.name}</strong><p className="muted">Size {l.size} · Qty {l.quantity}</p></div><strong>{money(l.unitPricePaise*l.quantity)}</strong></div>)}
-  <div className="summary"><p>Subtotal <strong>{money(o.subtotalPaise)}</strong></p><p>Shipping <strong>{o.shippingPaise?money(o.shippingPaise):'Free'}</strong></p><p>Total <strong>{money(o.totalPaise)}</strong></p></div>
-  {whatsapp&&<a className="btn" target="_blank" rel="noreferrer" href={'https://wa.me/'+whatsapp+'?text='+encodeURIComponent('Hi Riwayat, I need help with order '+o.orderId+'.')}>Contact on WhatsApp ↗</a>}
- </article>;
+ return <Paper variant="outlined" sx={{p:{xs:2.5,sm:4}}}>
+  <Stack direction="row" sx={{mb:2,alignItems:"flex-start",justifyContent:"space-between"}} spacing={2}>
+   <Box><Typography variant="h5">Order details</Typography><Typography variant="caption" color="text.secondary">Placed on {date(o.createdAt)}</Typography></Box>
+   <Chip label={stateLabels[o.status]||o.status} color={o.status==='completed'?'success':o.status==='cancelled'?'error':'default'} size="small"/>
+  </Stack>
+  <Typography variant="body2" sx={{mb:2}}>Reference: <strong>{o.orderNumber?'#'+o.orderNumber+' ('+o.orderId+')':o.orderId}</strong></Typography>
+  {o.status==='cancelled'?<Alert severity="warning" sx={{mb:2}}>This order has been cancelled. Contact Riwayat if you need help.</Alert>:<Stepper activeStep={stage} alternativeLabel sx={{my:3}}>{steps.map(step=><Step key={step}><StepLabel>{stateLabels[step]}</StepLabel></Step>)}</Stepper>}
+  {o.status==='pending_payment'&&<Typography variant="body2" color="text.secondary" sx={{mb:2}}>We will confirm availability and send payment instructions on WhatsApp.</Typography>}
+  {(o.status==='shipped'||o.status==='completed')&&(o.courierName||o.trackingId)?<Alert severity="info" sx={{mb:2}}><strong>Shipping details</strong>{o.courierName&&<div>Courier: {o.courierName}</div>}{o.trackingId&&<div>Tracking ID: {o.trackingId}</div>}</Alert>:o.tracking&&<Alert severity="info" sx={{mb:2}}><strong>Courier / tracking</strong><div>{o.tracking}</div></Alert>}
+  <Stack divider={<Divider/>} spacing={1.5} sx={{my:2}}>
+   {o.lines.map((l,i)=><Stack key={i} direction="row" spacing={1.5} sx={{alignItems:"center"}}>
+    {l.image&&<Box component="img" src={l.image} alt="" loading="lazy" sx={{width:50,height:65,objectFit:'cover'}}/>}
+    <Box sx={{flex:1,minWidth:0}}><Typography variant="body2" sx={{fontWeight:600}}>{l.name}</Typography><Typography variant="caption" color="text.secondary">Size {l.size} · Qty {l.quantity}</Typography></Box>
+    <Typography variant="body2" sx={{fontWeight:600}}>{money(l.unitPricePaise*l.quantity)}</Typography>
+   </Stack>)}
+  </Stack>
+  <Divider sx={{my:2}}/>
+  <Stack spacing={0.5} sx={{mb:2}}>
+   <Stack direction="row" sx={{justifyContent:"space-between"}}><Typography variant="body2">Subtotal</Typography><Typography variant="body2" sx={{fontWeight:600}}>{money(o.subtotalPaise)}</Typography></Stack>
+   <Stack direction="row" sx={{justifyContent:"space-between"}}><Typography variant="body2">Shipping</Typography><Typography variant="body2" sx={{fontWeight:600}}>{o.shippingPaise?money(o.shippingPaise):'Free'}</Typography></Stack>
+   <Stack direction="row" sx={{justifyContent:"space-between"}}><Typography variant="subtitle1" sx={{fontWeight:600}}>Total</Typography><Typography variant="subtitle1" sx={{fontWeight:600}}>{money(o.totalPaise)}</Typography></Stack>
+  </Stack>
+  {whatsapp&&<Button variant="contained" target="_blank" rel="noreferrer" href={'https://wa.me/'+whatsapp+'?text='+encodeURIComponent('Hi Riwayat, I need help with order '+o.orderId+'.')}>Contact on WhatsApp ↗</Button>}
+ </Paper>;
 }
 
 export function MyOrders({customer,reference,whatsapp}:{customer:Customer|null|undefined;reference:string;whatsapp:string}){
@@ -103,19 +126,28 @@ export function MyOrders({customer,reference,whatsapp}:{customer:Customer|null|u
   request.catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
  },[customer,reference,page,refresh]);
- return <section className="section narrow customer-page">
-  <div className="customer-page-heading"><h1>{reference?'Track order':'My orders'}</h1>{reference&&<a className="text-link" href="#/orders">← All orders</a>}</div>
-  {customer===undefined?<p role="status">Checking your session…</p>:customer?<><div className="customer-actions order-tools"><a className="text-link" href="#/account">My account</a><button onClick={()=>setRefresh(r=>r+1)} disabled={loading}>Refresh</button></div>
-   {loading&&<p role="status">Loading orders…</p>}
-   {error&&<p className="error" role="alert">{error} <a href="#/account">My account</a></p>}
+ return <Container maxWidth="md" sx={{py:6}}>
+  <Stack direction="row" sx={{mb:3,alignItems:"baseline",justifyContent:"space-between"}}>
+   <Typography variant="h3">{reference?'Track order':'My orders'}</Typography>
+   {reference&&<Button variant="text" href="#/orders">← All orders</Button>}
+  </Stack>
+  {customer===undefined?<Typography color="text.secondary">Checking your session…</Typography>:customer?<>
+   <Stack direction="row" sx={{mb:2.5,alignItems:"center",justifyContent:"space-between"}}>
+    <Button variant="text" href="#/account">My account</Button>
+    <Button variant="outlined" size="small" onClick={()=>setRefresh(r=>r+1)} disabled={loading}>Refresh</Button>
+   </Stack>
+   {loading&&<Typography color="text.secondary">Loading orders…</Typography>}
+   {error&&<Alert severity="error" sx={{mb:2}}>{error} <a href="#/account">My account</a></Alert>}
    {detail&&<OrderDetails order={detail} whatsapp={whatsapp}/>}
-   {orders&&<>{!orders.orders.length?<div className="empty"><h3>No account orders yet</h3><p>Your account orders will appear here.</p><a href="#/shop" className="btn">Explore collections</a></div>:orders.orders.map(o=><a key={o.orderId} href={'#/orders/'+o.orderId} className="customer-order-preview">
-    <div><strong>{o.lines[0]?.name||'Order'}</strong><p className="muted">{date(o.createdAt)} · {o.lines.reduce((total,l)=>total+l.quantity,0)} item(s)</p><span className="order-status">{stateLabels[o.status]||o.status}</span></div>
-    <div className="preview-total"><strong>{money(o.totalPaise)}</strong><span>View order →</span></div>
-   </a>)}
-   {(page>1||orders.hasMore)&&<div className="customer-actions pagination"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page}</span><button disabled={!orders.hasMore} onClick={()=>setPage(p=>p+1)}>Next</button></div>}</>}
-  </>:<div className="account-panel"><h2>Order history</h2><p>Sign in to view the orders placed with your account.</p><a className="btn" href="#/account">Sign in / Create account →</a></div>}
- </section>;
+   {orders&&<Stack spacing={1.5}>{!orders.orders.length?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography variant="h6" gutterBottom>No account orders yet</Typography><Typography variant="body2" color="text.secondary" sx={{mb:2}}>Your account orders will appear here.</Typography><Button variant="contained" href="#/shop">Explore collections</Button></Paper>:orders.orders.map(o=><Card key={o.orderId} component="a" href={'#/orders/'+o.orderId} sx={{p:2.5,textDecoration:'none',color:'inherit','&:hover':{borderColor:'secondary.main'}}}>
+    <Stack direction="row" sx={{alignItems:"center",justifyContent:"space-between"}} spacing={2}>
+     <Box><Typography variant="subtitle1" sx={{fontWeight:600}}>{o.lines[0]?.name||'Order'}</Typography><Typography variant="caption" color="text.secondary" sx={{mb:1,display:"block"}}>{date(o.createdAt)} · {o.lines.reduce((total,l)=>total+l.quantity,0)} item(s)</Typography><Chip label={stateLabels[o.status]||o.status} size="small"/></Box>
+     <Box sx={{textAlign:"right"}}><Typography variant="subtitle1" sx={{fontWeight:600}}>{money(o.totalPaise)}</Typography><Typography variant="caption" color="secondary.main">View order →</Typography></Box>
+    </Stack>
+   </Card>)}
+   {(page>1||orders.hasMore)&&<Stack direction="row" spacing={2} sx={{mt:2,alignItems:"center",justifyContent:"center"}}><Button variant="outlined" size="small" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</Button><Typography variant="body2">Page {page}</Typography><Button variant="outlined" size="small" disabled={!orders.hasMore} onClick={()=>setPage(p=>p+1)}>Next</Button></Stack>}</Stack>}
+  </>:<Paper variant="outlined" sx={{p:4}}><Typography variant="h5" gutterBottom>Order history</Typography><Typography variant="body2" sx={{mb:2}}>Sign in to view the orders placed with your account.</Typography><Button variant="contained" href="#/account">Sign in / Create account →</Button></Paper>}
+ </Container>;
 }
 
 function SavedAddresses({defaultName}:{defaultName:string}){
@@ -155,24 +187,47 @@ function SavedAddresses({defaultName}:{defaultName:string}){
   catch(err){setError((err as Error).message);}
   finally{setBusy(false);}
  }
- return <div className="saved-addresses">
-  <div className="admin-heading"><h3>Saved addresses</h3>{!adding&&!editing&&<button type="button" onClick={()=>{setAdding(true);setError('');}}>+ Add address</button>}</div>
-  {error&&<p role="alert" className="error">{error}</p>}
-  {(adding||editing)&&<form key={editing?editing._id:'new'} className="form" onSubmit={save}>
-   <label>Full name<input name="name" defaultValue={editing?.name||defaultName} required minLength={2} maxLength={100}/></label>
-   <label>WhatsApp number (+91)<input name="phone" inputMode="numeric" pattern="[6-9][0-9]{9}" defaultValue={editing?.phone||''} placeholder="10-digit mobile number" required/></label>
-   <label>Complete address<textarea name="address" defaultValue={editing?.address||''} required minLength={8} maxLength={250}/></label>
-   <div className="form-row">
-    <label>City<input name="city" defaultValue={editing?.city||''} required minLength={2} maxLength={80}/></label>
-    <label>State / Union territory<select name="state" defaultValue={editing?.state||''} required><option value="" disabled>Select state or union territory</option><optgroup label="States">{indianStates.map(s=><option key={s} value={s}>{s}</option>)}</optgroup><optgroup label="Union territories">{indianUnionTerritories.map(s=><option key={s} value={s}>{s}</option>)}</optgroup></select></label>
-   </div>
-   <label>PIN code<input name="pin" inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} title="Enter a valid 6-digit Indian PIN code" defaultValue={editing?.pin||''} required/></label>
-   <label className="check"><input type="checkbox" name="isDefault" defaultChecked={editing?editing.isDefault:addresses.length===0}/> Set as default address</label>
-   <div className="customer-actions"><button className="btn" disabled={busy}>{busy?'Saving…':'Save address'}</button><button type="button" disabled={busy} onClick={()=>{setAdding(false);setEditing(null);setError('');}}>Cancel</button></div>
-  </form>}
-  {loading?<p className="muted">Loading saved addresses…</p>:!addresses.length&&!adding?<p className="muted">No saved addresses yet. Addresses used at checkout are saved here automatically.</p>:<div className="address-list">{addresses.map(a=><article key={a._id} className="address-card">
-   <div><strong>{a.name}</strong>{a.isDefault&&<span className="order-status">Default</span>}<p>{a.phone}</p><p>{a.address}, {a.city}, {a.state} {a.pin}</p></div>
-   <div className="customer-actions">{!a.isDefault&&<button type="button" disabled={busy} onClick={()=>setDefault(a._id)}>Set default</button>}<button type="button" disabled={busy} onClick={()=>{setEditing(a);setAdding(false);setError('');}}>Edit</button><button type="button" disabled={busy} onClick={()=>remove(a._id)}>Delete</button></div>
-  </article>)}</div>}
- </div>;
+ return <Box sx={{mt:3,pt:3,borderTop:1,borderColor:'divider'}}>
+  <Stack direction="row" sx={{mb:2,alignItems:"center",justifyContent:"space-between"}}>
+   <Typography variant="h6">Saved addresses</Typography>
+   {!adding&&!editing&&<Button variant="outlined" size="small" type="button" onClick={()=>{setAdding(true);setError('');}}>+ Add address</Button>}
+  </Stack>
+  {error&&<Alert severity="error" sx={{mb:2}}>{error}</Alert>}
+  {(adding||editing)&&<Stack key={editing?editing._id:'new'} component="form" spacing={2} sx={{mb:2}} onSubmit={save}>
+   <TextField label="Full name" name="name" defaultValue={editing?.name||defaultName} required slotProps={{htmlInput:{minLength:2,maxLength:100}}}/>
+   <TextField label="WhatsApp number (+91)" name="phone" slotProps={{htmlInput:{inputMode:"numeric",pattern:"[6-9][0-9]{9}"}}} defaultValue={editing?.phone||''} placeholder="10-digit mobile number" required/>
+   <TextField label="Complete address" name="address" multiline rows={2} defaultValue={editing?.address||''} required slotProps={{htmlInput:{minLength:8,maxLength:250}}}/>
+   <Stack direction={{xs:'column',sm:'row'}} spacing={2}>
+    <TextField label="City" name="city" fullWidth defaultValue={editing?.city||''} required slotProps={{htmlInput:{minLength:2,maxLength:80}}}/>
+    <FormControl fullWidth required>
+     <InputLabel>State / Union territory</InputLabel>
+     <Select label="State / Union territory" name="state" defaultValue={editing?.state||''}>
+      <ListSubheader>States</ListSubheader>
+      {indianStates.map(s=><MenuItem key={s} value={s}>{s}</MenuItem>)}
+      <ListSubheader>Union territories</ListSubheader>
+      {indianUnionTerritories.map(s=><MenuItem key={s} value={s}>{s}</MenuItem>)}
+     </Select>
+    </FormControl>
+   </Stack>
+   <TextField label="PIN code" name="pin" slotProps={{htmlInput:{inputMode:"numeric",pattern:"[1-9][0-9]{5}",maxLength:6,title:"Enter a valid 6-digit Indian PIN code"}}} defaultValue={editing?.pin||''} required/>
+   <FormControlLabel control={<Checkbox name="isDefault" defaultChecked={editing?editing.isDefault:addresses.length===0}/>} label="Set as default address"/>
+   <Stack direction="row" spacing={1.5}>
+    <Button variant="contained" type="submit" disabled={busy}>{busy?'Saving…':'Save address'}</Button>
+    <Button variant="outlined" color="inherit" type="button" disabled={busy} onClick={()=>{setAdding(false);setEditing(null);setError('');}}>Cancel</Button>
+   </Stack>
+  </Stack>}
+  {loading?<Typography variant="body2" color="text.secondary">Loading saved addresses…</Typography>:!addresses.length&&!adding?<Typography variant="body2" color="text.secondary">No saved addresses yet. Addresses used at checkout are saved here automatically.</Typography>:<Stack spacing={1.5}>{addresses.map(a=><Card key={a._id} sx={{p:2}}>
+   <Stack direction="row" spacing={1} sx={{mb:0.5,alignItems:"center"}}>
+    <Typography variant="subtitle2" sx={{fontWeight:600}}>{a.name}</Typography>
+    {a.isDefault&&<Chip label="Default" size="small" color="secondary"/>}
+   </Stack>
+   <Typography variant="body2" color="text.secondary">{a.phone}</Typography>
+   <Typography variant="body2" color="text.secondary" sx={{mb:1.5}}>{a.address}, {a.city}, {a.state} {a.pin}</Typography>
+   <Stack direction="row" spacing={1}>
+    {!a.isDefault&&<Button size="small" variant="outlined" type="button" disabled={busy} onClick={()=>setDefault(a._id)}>Set default</Button>}
+    <Button size="small" variant="outlined" type="button" disabled={busy} onClick={()=>{setEditing(a);setAdding(false);setError('');}}>Edit</Button>
+    <Button size="small" variant="outlined" color="error" type="button" disabled={busy} onClick={()=>remove(a._id)}>Delete</Button>
+   </Stack>
+  </Card>)}</Stack>}
+ </Box>;
 }
