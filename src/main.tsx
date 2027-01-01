@@ -218,8 +218,7 @@ function ProductDetail({product:p,loading,onAdd}:{product?:Product;loading:boole
    <Grid size={{xs:12,md:6}}>
     <Button variant="text" href="#/shop" sx={{mb:2,px:0}}>← Collections</Button>
     <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.5rem'},mb:1.5}}>{p.name}</Typography>
-    <Typography variant="h5" sx={{mb:2}}>{money(p.pricePaise)}</Typography>
-    <Typography color="text.secondary" sx={{mb:3,whiteSpace:'pre-line'}}>{p.description}</Typography>
+    <Typography variant="h5" sx={{mb:3}}>{money(p.pricePaise)}</Typography>
     <FormControl fullWidth sx={{mb:2.5}}>
      <InputLabel>Select size</InputLabel>
      <Select label="Select size" value={size} onChange={e=>setSize(e.target.value)}>
@@ -228,7 +227,8 @@ function ProductDetail({product:p,loading,onAdd}:{product?:Product;loading:boole
      </Select>
     </FormControl>
     <Button variant="contained" size="large" fullWidth disabled={!size} onClick={()=>onAdd(p,size)} sx={{mb:1.5}}>Add to bag →</Button>
-    <Typography variant="caption" color="text.secondary">Availability will be confirmed before payment.</Typography>
+    <Typography variant="caption" color="text.secondary" sx={{display:'block',mb:3}}>Availability will be confirmed before payment.</Typography>
+    <Typography color="text.secondary" sx={{whiteSpace:'pre-line'}}>{p.description}</Typography>
    </Grid>
   </Grid>
  </Container>;
