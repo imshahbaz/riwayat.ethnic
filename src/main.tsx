@@ -4,6 +4,9 @@ import {Accordion,AccordionDetails,AccordionSummary,Alert,AppBar,Badge,Box,Butto
 import MenuIcon from '@mui/icons-material/Menu';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import InstagramIcon from '@mui/icons-material/Instagram';
+import YouTubeIcon from '@mui/icons-material/YouTube';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import {theme} from './lib/theme';
 import {api,json,money,ApiError} from './lib/api';
 import {Account,MyOrders,type Customer,type SavedAddress} from './pages/customer';
@@ -116,12 +119,40 @@ function App(){
    <Button variant="contained" href="#/shop">Explore collections →</Button>
   </Container>}
   {(route==='/contact'||route==='/socials')&&<Container maxWidth="md" sx={{py:{xs:5,md:8}}}>
-   <Typography variant="h2" sx={{mb:3}}>Socials</Typography>
-   <Stack direction="row" spacing={1.5} sx={{flexWrap:"wrap"}} useFlexGap>
-    {config.whatsapp&&<Button variant="contained" href={'https://wa.me/'+config.whatsapp} target="_blank" rel="noreferrer">Chat on WhatsApp ↗</Button>}
-    <Button variant="contained" href="https://www.instagram.com/riwayat.ethnic/" target="_blank" rel="noreferrer">Message @riwayat.ethnic on Instagram ↗</Button>
-    <Button variant="contained" href="https://www.youtube.com/@riwayat.ethnic" target="_blank" rel="noreferrer">YouTube @riwayat.ethnic ↗</Button>
-   </Stack>
+   <Typography variant="overline" color="secondary.main" sx={{fontWeight:700,letterSpacing:2.4}}>CONNECT WITH RIWAYAT</Typography>
+   <Typography variant="h2" sx={{mt:0.5,mb:4}}>Socials</Typography>
+   <Grid container spacing={3}>
+    <Grid size={{xs:12,sm:6,md:config.whatsapp?4:6}}>
+     <Card sx={{p:3,height:'100%',display:'flex',flexDirection:'column',justifyContent:'space-between'}}>
+      <Box>
+       <InstagramIcon color="secondary" sx={{fontSize:32,mb:1.5}}/>
+       <Typography variant="h6" gutterBottom>Instagram</Typography>
+       <Typography variant="body2" color="text.secondary" sx={{mb:2.5}}>@riwayat.ethnic · Latest collections, styling &amp; DMs.</Typography>
+      </Box>
+      <Button variant="contained" href="https://www.instagram.com/riwayat.ethnic/" target="_blank" rel="noreferrer">Message @riwayat.ethnic ↗</Button>
+     </Card>
+    </Grid>
+    <Grid size={{xs:12,sm:6,md:config.whatsapp?4:6}}>
+     <Card sx={{p:3,height:'100%',display:'flex',flexDirection:'column',justifyContent:'space-between'}}>
+      <Box>
+       <YouTubeIcon color="error" sx={{fontSize:32,mb:1.5}}/>
+       <Typography variant="h6" gutterBottom>YouTube</Typography>
+       <Typography variant="body2" color="text.secondary" sx={{mb:2.5}}>@riwayat.ethnic · Lookbooks &amp; collection showcases.</Typography>
+      </Box>
+      <Button variant="contained" href="https://www.youtube.com/@riwayat.ethnic" target="_blank" rel="noreferrer">Watch on YouTube ↗</Button>
+     </Card>
+    </Grid>
+    {config.whatsapp&&<Grid size={{xs:12,sm:6,md:4}}>
+     <Card sx={{p:3,height:'100%',display:'flex',flexDirection:'column',justifyContent:'space-between'}}>
+      <Box>
+       <WhatsAppIcon color="success" sx={{fontSize:32,mb:1.5}}/>
+       <Typography variant="h6" gutterBottom>WhatsApp</Typography>
+       <Typography variant="body2" color="text.secondary" sx={{mb:2.5}}>Sizing, availability &amp; order assistance.</Typography>
+      </Box>
+      <Button variant="contained" color="success" href={'https://wa.me/'+config.whatsapp} target="_blank" rel="noreferrer">Chat on WhatsApp ↗</Button>
+     </Card>
+    </Grid>}
+   </Grid>
   </Container>}
   {route==='/order-info'&&<Container maxWidth="md" sx={{py:{xs:5,md:8}}}>
   <Typography variant="overline" color="secondary.main" sx={{letterSpacing:2.4,fontWeight:700}}>CUSTOMER CARE</Typography>
