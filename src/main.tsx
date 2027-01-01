@@ -193,7 +193,7 @@ function ProductGrid({products,categories,loading}:{products:Product[];categorie
  if(loading)return <Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">Loading collection…</Typography></Paper>;
  if(!products.length)return <Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography variant="h6" gutterBottom>New pieces coming soon</Typography><Typography color="text.secondary">Explore our collections again soon.</Typography></Paper>;
  return <Grid container spacing={3} sx={{textAlign:"left"}}>{products.map(p=><Grid size={{xs:12,sm:6,md:4}} key={p._id}>
-  <Card component="a" href={'#/product/'+p._id} sx={{display:'block',textDecoration:'none',color:'inherit',height:'100%'}}>
+  <Card component="a" href={'#/product/'+p._id} sx={{display:'block',textDecoration:'none',color:'inherit',height:'100%',overflow:'visible','& img':{transition:'transform 0.35s'},'&:hover img':{transform:'scale(1.04)'}}}>
    <CardMedia component="img" image={p.images[0]} alt={p.name} loading="lazy" sx={{aspectRatio:'3/4',objectFit:'cover',bgcolor:'#dfcdb8'}}/>
    <CardContent>
     <Typography variant="caption" color="text.secondary">{categories.find(c=>c._id===p.category)?.name}</Typography>
@@ -220,13 +220,12 @@ function ProductDetail({product:p,loading,onAdd}:{product?:Product;loading:boole
     <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.5rem'},mb:1}}>{p.name}</Typography>
     {!!p.productCode&&<Typography variant="body1" color="text.secondary" sx={{mb:1.5,fontWeight:500}}>Product Code: {p.productCode}</Typography>}
     <Typography variant="h5" sx={{mb:3}}>{money(p.pricePaise)}</Typography>
-    <FormControl fullWidth sx={{mb:2.5}}>
-     <InputLabel>Select size</InputLabel>
-     <Select label="Select size" value={size} onChange={e=>setSize(e.target.value)}>
-      <MenuItem value=""><em>Select size</em></MenuItem>
-      {[...p.variants].sort((a,b)=>Number(a.size)-Number(b.size)).map(v=><MenuItem key={v.size} value={v.size} disabled={v.stock===0}>{v.size}{v.stock===0?' (sold out)':''}</MenuItem>)}
-     </Select>
-    </FormControl>
+    <Box sx={{mb:2.5}}>
+     <Typography variant="subtitle2" sx={{mb:1,fontWeight:600}}>Select size</Typography>
+     <Stack direction="row" spacing={1} useFlexGap sx={{flexWrap:'wrap'}}>
+      {[...p.variants].sort((a,b)=>Number(a.size)-Number(b.size)).map(v=><Button key={v.size} variant={size===v.size?'contained':'outlined'} disabled={v.stock===0} onClick={()=>setSize(size===v.size?'':v.size)} sx={{minWidth:54}}>{v.size}{v.stock===0?' (Sold out)':''}</Button>)}
+     </Stack>
+    </Box>
     <Button variant="contained" size="large" fullWidth disabled={!size} onClick={()=>onAdd(p,size)} sx={{mb:1.5}}>Add to bag →</Button>
     <Typography variant="caption" color="text.secondary" sx={{display:'block',mb:3}}>Availability will be confirmed before payment.</Typography>
     <Typography color="text.secondary" sx={{whiteSpace:'pre-line',mb:3}}>{p.description}</Typography>
@@ -247,9 +246,9 @@ function Bag({products,bag,setBag,shipping}:{products:Product[];bag:BagItem[];se
   {!rows.length?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary" sx={{mb:2}}>Your bag is empty.</Typography><Button variant="contained" href="#/shop">Explore collections</Button></Paper>:<Stack spacing={2}>
    {rows.map(r=><Paper key={r.productId+r.size} variant="outlined" sx={{p:2}}>
     <Stack direction="row" spacing={2.5} sx={{alignItems:"center"}}>
-     {r.p&&<Box component="img" src={r.p.images[0]} alt={r.p.name} sx={{width:100,height:130,objectFit:'cover'}}/>}
+     {r.p&&<Box component="a" href={'#/product/'+r.productId} sx={{flexShrink:0,display:'block','& img':{transition:'transform 0.35s'},'&:hover img':{transform:'scale(1.06)'}}}><Box component="img" src={r.p.images[0]} alt={r.p.name} sx={{width:100,height:130,objectFit:'cover',display:'block'}}/></Box>}
      <Box sx={{flex:1}}>
-      <Typography variant="subtitle1" sx={{fontWeight:600}}>{r.p?.name||'Product unavailable'}</Typography>
+      <Typography variant="subtitle1" component="a" href={'#/product/'+r.productId} sx={{fontWeight:600,textDecoration:'none',color:'inherit','&:hover':{color:'secondary.main'}}}>{r.p?.name||'Product unavailable'}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{mb:1.5}}>Size {r.size} · {r.p?money(r.p.pricePaise):'Unavailable'}</Typography>
       <Stack direction="row" spacing={1} sx={{alignItems:"center"}}>
        <Button variant="outlined" size="small" onClick={()=>setBag(b=>b.map(i=>i.productId===r.productId&&i.size===r.size?{...i,quantity:i.quantity-1}:i).filter(i=>i.quantity>0))}>−</Button>
