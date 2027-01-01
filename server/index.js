@@ -16,6 +16,7 @@ import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes}
 import {validateWebP,MAX_WEBP_BYTES} from './lib/webp.js';
 import {createEmailProvider,DemoEmailProvider} from './services/email.js';
 import {createEmailVerification} from './services/email-verification.js';
+console.log('[startup] Validating configuration');
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -23,6 +24,8 @@ if(!env.ADMIN_EMAIL||!env.ADMIN_PASSWORD||env.ADMIN_PASSWORD.length<8||!env.JWT_
 if(prod&&(!env.PUBLIC_ORIGIN||!env.PUBLIC_ORIGIN.startsWith('https://')||env.ADMIN_PASSWORD.startsWith('replace-')||env.JWT_SECRET.startsWith('replace-')))throw Error('Set a real HTTPS PUBLIC_ORIGIN and strong secrets.');
 const shippingPaise=Number(env.SHIPPING_PAISE||0);if(!Number.isSafeInteger(shippingPaise)||shippingPaise<0||shippingPaise>1000000)throw Error('Invalid SHIPPING_PAISE.');
 const whatsapp=(env.WHATSAPP_NUMBER||'').replace(/\D/g,'');
+const emailProvider=createEmailProvider(env,{demo});
+console.log('[startup] Preparing upload directories');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uploadDir=path.resolve(env.UPLOAD_DIR||path.join(root,'uploads'));await mkdir(path.join(uploadDir,'products'),{recursive:true});await mkdir(path.join(uploadDir,'categories'),{recursive:true});
 const repo=await makeRepository({demo,uri:env.MONGO_URI,dbName:env.MONGO_DB||'riwayat'});
@@ -40,12 +43,17 @@ const limiter=(max,windowMs)=>rateLimit({max,windowMs,standardHeaders:true,legac
 function admin(req,res,next){try{const t=jwt.verify(req.cookies.riwayat_admin||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'riwayat'});if(t.role!=='admin')throw Error();next();}catch{return res.status(401).json({error:'Sign in as admin.'});}}
 const fail=(res,message,status=400)=>res.status(status).json({error:message});
 mountCategoryRoutes(app,{repo,admin,fail,catalogWrite});
-const emailProvider=createEmailProvider(env,{demo});
 const verification=createEmailVerification({repo,secret:env.JWT_SECRET,provider:emailProvider,demo:emailProvider instanceof DemoEmailProvider});
 const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limiter,fail,verification});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
-app.get('/api/health',async(_,res)=>{await repo.health();res.json({ok:true});});
+app.get('/api/health',async(_,res)=>{
+ try{await repo.health();res.json({ok:true});}
+ catch(error){
+  console.error('[health] Database ping failed:',error.name,typeof error.code==='number'?error.code:'');
+  res.status(503).json({ok:false,error:'Database unavailable.'});
+ }
+});
 app.get('/api/config',(_,res)=>res.json({demo,whatsapp,shippingPaise}));
 app.get('/api/products',async(req,res)=>{
  const activeCats=new Set((await repo.list('categories')).filter(c=>c.active).map(c=>c._id));
@@ -136,5 +144,11 @@ app.use('/api',(_,res)=>fail(res,'Not found.',404));
 app.use(express.static(path.join(root,'dist')));
 app.get(/.*/,(_,res)=>res.sendFile(path.join(root,'dist','index.html')));
 app.use((err,req,res,next)=>{if(res.headersSent)return next(err);if(err instanceof z.ZodError)return fail(res,err.issues[0].message);if(err.type==='entity.too.large')return fail(res,'File or request is too large.',413);console.error(err.message);fail(res,'Something went wrong. Please try again.',500);});
-const server=app.listen(Number(env.PORT||3000),'0.0.0.0',()=>console.log('Riwayat listening on '+(env.PORT||3000)+(demo?' (temporary demo data)':'')));
+const server=app.listen(Number(env.PORT||3000),'0.0.0.0',()=>{
+ console.log('Riwayat listening on '+(env.PORT||3000)+(demo?' (temporary demo data)':''));
+ // Pagination indexes improve query performance but must not delay container readiness.
+ if(repo.prepareQueryIndexes)repo.prepareQueryIndexes().catch(error=>{
+  console.error('[indexes] Query index maintenance failed:',error.name);
+ });
+});
 for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>server.close(async()=>{await repo.close();process.exit(0);}));

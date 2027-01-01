@@ -4,3 +4,6 @@ dist
 .git
 *.log
 uploads
+
+# Runtime secrets must not enter the build context.
+.env.*

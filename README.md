@@ -46,6 +46,12 @@ Product and category image uploads accept JPEG, PNG, or WebP originals up to 20 
 
 The database uses a separate `customers` collection alongside products and orders; no real credentials are included in this repository. Run `npm test` for the in-memory integration tests and `npm run build` for the production frontend build.
 
+## Container deployment
+
+The Docker image listens on port 3000 by default; the configured service port must match `PORT`. Set deployment secrets as runtime environment variables and mount persistent writable storage at `/app/uploads` (or the absolute path specified by `UPLOAD_DIR`). Do not enable demo mode in production.
+
+The container health check uses `/api/health`, which returns HTTP 503 if the database cannot be reached. Startup logs identify configuration, uploads, database connection and index setup. Unique indexes are checked before serving traffic; non-unique pagination indexes are checked after the HTTP listener starts so slow index creation does not block readiness. Index creation warnings identify the affected collection and fields without printing credentials. Review these warnings, especially for unique indexes, with your database administrator.
+
 ## License
 
 All rights reserved. Riwayat branding, imagery, and source code may not be reused or redistributed without permission.
