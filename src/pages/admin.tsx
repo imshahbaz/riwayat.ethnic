@@ -1,5 +1,7 @@
 import React,{useEffect,useState} from 'react';
-import {Alert,AppBar,Box,Button,Card,Checkbox,Chip,Container,Divider,FormControl,FormControlLabel,InputLabel,MenuItem,Paper,Select,Stack,Tab,Tabs,TextField,Toolbar,Typography} from '@mui/material';
+import {Accordion,AccordionDetails,AccordionSummary,Alert,AppBar,Box,Button,Card,Checkbox,Chip,Container,Dialog,Divider,FormControl,FormControlLabel,InputLabel,MenuItem,Paper,Select,Stack,Tab,Tabs,TextField,Toolbar,Typography} from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import {api,json,money} from '../lib/api';
 import {CategoryAdmin,type Category} from './categories';
 import {ImageUpload} from '../components/image-upload';
@@ -7,7 +9,7 @@ import {ImageUpload} from '../components/image-upload';
 type Variant={size:string;stock:number|null};
 type Product={_id:string;name:string;category:string;description:string;highlights?:string[];washCare?:string;additionalInfo?:string;productCode?:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
 type Config={demo:boolean;whatsapp:string;shippingPaise:number};
-type Order={_id:string;orderNumber?:number;status:string;version:number;totalPaise:number;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;customer:{name:string;email:string;phone:string;address:string;city:string;state:string;pin:string;notes:string};lines:{name:string;size:string;quantity:number;unitPricePaise:number}[]};
+type Order={_id:string;orderNumber?:number;status:string;version:number;subtotalPaise?:number;shippingPaise?:number;totalPaise:number;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;customer:{name:string;email:string;phone:string;address:string;city:string;state:string;pin:string;notes:string};lines:{productId?:string;productCode?:string;name:string;size:string;quantity:number;unitPricePaise:number;image?:string}[]};
 
 const label=(s:string)=>({pending_payment:'Awaiting payment',confirmed:'Confirmed (payment received)',shipped:'Shipped',completed:'Delivered',cancelled:'Cancelled'} as Record<string,string>)[s]||s;
 const nextStatuses:Record<string,string[]>={pending_payment:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['completed'],completed:[],cancelled:[]};
@@ -150,7 +152,7 @@ function ProductForm({product:p,categories,onSaved,onClose}:{product:Product|nul
 }
 
 function OrderCard({order:o,reload}:{order:Order;reload:()=>Promise<void>}){
- const [status,setStatus]=useState(o.status),[courierName,setCourierName]=useState(o.courierName||''),[trackingId,setTrackingId]=useState(o.trackingId||''),[verified,setVerified]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [status,setStatus]=useState(o.status),[courierName,setCourierName]=useState(o.courierName||''),[trackingId,setTrackingId]=useState(o.trackingId||''),[verified,setVerified]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[previewImage,setPreviewImage]=useState<{src:string;name:string}|null>(null);
  const confirming=o.status==='pending_payment'&&status==='confirmed';
  const shipping=o.status!=='shipped'&&status==='shipped';
  const showShipping=status==='shipped'||status==='completed';
@@ -158,19 +160,46 @@ function OrderCard({order:o,reload}:{order:Order;reload:()=>Promise<void>}){
  const sendShipping=showShipping&&(shipping||shippingChanged);
  const invalidShipping=sendShipping&&(!courierName.trim()||!trackingId.trim());
  async function save(){if(invalidShipping||(confirming&&!verified))return;setBusy(true);setError('');try{await api('/admin/orders/'+o._id,json('PATCH',{version:o.version,status,paymentVerified:verified,...(sendShipping?{courierName:courierName.trim(),trackingId:trackingId.trim()}:{})}));await reload()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- return <Paper variant="outlined" sx={{p:3}}>
-  <Stack direction="row" sx={{justifyContent:'space-between',alignItems:'flex-start',mb:1}}>
-   <Box><Typography variant="h6">{o.customer.name}</Typography><Typography variant="caption" color="text.secondary">{o.orderNumber?'#'+o.orderNumber+' · ':''}{o._id} · {new Date(o.createdAt).toLocaleString('en-IN')}</Typography></Box>
-   <Chip label={label(o.status)} size="small"/>
+ return <Accordion variant="outlined">
+  <AccordionSummary expandIcon={<ExpandMoreIcon/>}>
+   <Stack direction="row" sx={{justifyContent:'space-between',alignItems:'center',width:'100%',pr:1,gap:2}}>
+    <Box sx={{minWidth:0}}>
+     <Typography variant="subtitle1" sx={{fontWeight:600}}>{o.customer.name}</Typography>
+     <Typography variant="caption" color="text.secondary">{o.orderNumber?'#'+o.orderNumber+' · ':''}{new Date(o.createdAt).toLocaleString('en-IN')} · {o.lines.reduce((s,l)=>s+l.quantity,0)} item(s) · {money(o.totalPaise)}</Typography>
+    </Box>
+    <Chip label={label(o.status)} size="small"/>
+   </Stack>
+  </AccordionSummary>
+  <AccordionDetails>
+   <Stack direction="row" sx={{justifyContent:'space-between',alignItems:'center',mb:1.5,flexWrap:'wrap',gap:1}}>
+    <Typography variant="caption" color="text.secondary">Order ID: {o._id}</Typography>
+    <Button variant="outlined" color="success" size="small" startIcon={<WhatsAppIcon/>} target="_blank" rel="noreferrer" href={'https://wa.me/91'+o.customer.phone+'?text='+encodeURIComponent('Hi '+o.customer.name+', regarding your Riwayat order '+(o.orderNumber?'#'+o.orderNumber:o._id)+'.')}>Contact customer on WhatsApp</Button>
+   </Stack>
+  <Paper variant="outlined" sx={{p:2,mb:2,bgcolor:'#faf6ee'}}>
+   <Typography variant="subtitle2" sx={{fontWeight:600,mb:0.5}}>Customer &amp; Shipping Address</Typography>
+   <Typography variant="body2">{o.customer.name} · {o.customer.phone} · {o.customer.email}</Typography>
+   <Typography variant="body2" color="text.secondary">{o.customer.address}</Typography>
+   <Typography variant="body2" color="text.secondary">{o.customer.city}, {o.customer.state} — {o.customer.pin}</Typography>
+   {o.customer.notes&&<Typography variant="body2" sx={{mt:0.5}}><strong>Notes:</strong> {o.customer.notes}</Typography>}
+  </Paper>
+  <Typography variant="subtitle2" sx={{fontWeight:600,mb:1}}>Order Items</Typography>
+  <Stack divider={<Divider/>} spacing={1} sx={{mb:1.5}}>
+   {o.lines.map((l,i)=><Stack key={i} direction="row" spacing={1.5} sx={{alignItems:'center'}}>
+    {l.image&&<Box component="img" src={l.image} alt={l.name} onClick={()=>setPreviewImage({src:l.image!,name:l.name})} sx={{width:48,height:62,objectFit:'cover',flexShrink:0,cursor:'pointer','&:hover':{opacity:0.85}}}/>}
+    <Box sx={{flex:1,minWidth:0}}>
+     <Typography variant="body2" sx={{fontWeight:600}}>{l.name}</Typography>
+     <Typography variant="caption" color="text.secondary" sx={{display:'block'}}>Size {l.size} · Qty {l.quantity} × {money(l.unitPricePaise)}</Typography>
+     {(l.productId||l.productCode)&&<Typography variant="caption" color="text.secondary">{l.productId?'ID: '+l.productId:''}{l.productId&&l.productCode?' · ':''}{l.productCode?'Code: '+l.productCode:''}</Typography>}
+    </Box>
+    <Typography variant="body2" sx={{fontWeight:600}}>{money(l.unitPricePaise*l.quantity)}</Typography>
+   </Stack>)}
   </Stack>
-  <Typography variant="body2">{o.customer.phone} · {o.customer.email}</Typography>
-  <Typography variant="body2" color="text.secondary" sx={{mb:1}}>{o.customer.address}, {o.customer.city}, {o.customer.state} {o.customer.pin}</Typography>
-  {o.customer.notes&&<Typography variant="body2" sx={{mb:1}}>Notes: {o.customer.notes}</Typography>}
-  <Stack divider={<Divider/>} spacing={1} sx={{my:1.5}}>
-   {o.lines.map((l,i)=><Stack key={i} direction="row" sx={{justifyContent:'space-between'}}><Typography variant="body2">{l.name} · {l.size} × {l.quantity}</Typography><Typography variant="body2" sx={{fontWeight:600}}>{money(l.unitPricePaise*l.quantity)}</Typography></Stack>)}
+  <Divider sx={{my:1.5}}/>
+  <Stack spacing={0.5} sx={{mb:1.5}}>
+   {o.subtotalPaise!==undefined&&<Stack direction="row" sx={{justifyContent:'space-between'}}><Typography variant="body2" color="text.secondary">Subtotal</Typography><Typography variant="body2">{money(o.subtotalPaise)}</Typography></Stack>}
+   {o.shippingPaise!==undefined&&<Stack direction="row" sx={{justifyContent:'space-between'}}><Typography variant="body2" color="text.secondary">Shipping</Typography><Typography variant="body2">{o.shippingPaise?money(o.shippingPaise):'Free'}</Typography></Stack>}
+   <Stack direction="row" sx={{justifyContent:'space-between'}}><Typography sx={{fontWeight:600}}>Total</Typography><Typography sx={{fontWeight:600}}>{money(o.totalPaise)}</Typography></Stack>
   </Stack>
-  <Typography sx={{fontWeight:600,mb:1}}>Total: {money(o.totalPaise)}</Typography>
-  <Button variant="text" size="small" target="_blank" rel="noreferrer" href={'https://wa.me/91'+o.customer.phone+'?text='+encodeURIComponent('Hi '+o.customer.name+', regarding your Riwayat order '+o._id+'.')} sx={{mb:2,px:0}}>Contact customer on WhatsApp ↗</Button>
   <Stack spacing={2}>
    <FormControl size="small" sx={{maxWidth:260}}>
     <InputLabel>Status</InputLabel>
@@ -188,5 +217,13 @@ function OrderCard({order:o,reload}:{order:Order;reload:()=>Promise<void>}){
    {error&&<Alert severity="error">{error}</Alert>}
    <Box><Button variant="contained" disabled={busy||(confirming&&!verified)||invalidShipping} onClick={save}>{busy?'Saving…':shipping?'Mark as shipped':confirming?'Confirm payment':o.status==='shipped'&&status==='completed'?'Mark delivered':'Save update'}</Button></Box>
   </Stack>
- </Paper>;
+  <Dialog open={!!previewImage} onClose={()=>setPreviewImage(null)} maxWidth="sm" fullWidth>
+   {previewImage&&<Box sx={{p:2,textAlign:'center'}}>
+    <Box component="img" src={previewImage.src} alt={previewImage.name} sx={{maxWidth:'100%',maxHeight:'75vh',objectFit:'contain',mx:'auto',display:'block'}}/>
+    <Typography variant="subtitle2" sx={{mt:1.5,mb:1}}>{previewImage.name}</Typography>
+    <Button size="small" variant="outlined" onClick={()=>setPreviewImage(null)}>Close</Button>
+   </Box>}
+  </Dialog>
+  </AccordionDetails>
+ </Accordion>;
 }

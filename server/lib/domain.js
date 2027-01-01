@@ -34,7 +34,7 @@ export function calculateOrder(items,products,shippingPaise){
  for(const item of items){const k=JSON.stringify([item.productId,item.size]);const qty=(combined.get(k)?.quantity||0)+item.quantity;if(qty>3)throw Error('A maximum of 3 units per size is allowed.');combined.set(k,{...item,quantity:qty});}
  const lines=[...combined.values()].map(item=>{const p=products.find(p=>p._id===item.productId&&p.active);const v=p?.variants.find(v=>v.size===item.size);
  if(!p||!v||(v.stock!==null&&v.stock<item.quantity))throw Error('An item is unavailable in the selected size. Please update your bag.');
- return {productId:p._id,name:p.name,size:v.size,quantity:item.quantity,unitPricePaise:p.pricePaise,image:p.images[0]};});
+ return {productId:p._id,...(p.productCode?{productCode:p.productCode}:{}),name:p.name,size:v.size,quantity:item.quantity,unitPricePaise:p.pricePaise,image:p.images[0]};});
  const subtotalPaise=lines.reduce((s,l)=>s+l.unitPricePaise*l.quantity,0);
  return {lines,subtotalPaise,shippingPaise,totalPaise:subtotalPaise+shippingPaise};
 }
