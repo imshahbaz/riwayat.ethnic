@@ -5,7 +5,7 @@ import {CategoryAdmin,type Category} from './categories';
 import {ImageUpload} from '../components/image-upload';
 
 type Variant={size:string;stock:number|null};
-type Product={_id:string;name:string;category:string;description:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
+type Product={_id:string;name:string;category:string;description:string;highlights?:string[];washCare?:string;additionalInfo?:string;productCode?:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
 type Config={demo:boolean;whatsapp:string;shippingPaise:number};
 type Order={_id:string;orderNumber?:number;status:string;version:number;totalPaise:number;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;customer:{name:string;email:string;phone:string;address:string;city:string;state:string;pin:string;notes:string};lines:{name:string;size:string;quantity:number;unitPricePaise:number}[]};
 
@@ -100,11 +100,12 @@ export default function Admin({config,route,onChange}:{config:Config;route:strin
 function ProductForm({product:p,categories,onSaved,onClose}:{product:Product|null;categories:Category[];onSaved:()=>void;onClose:()=>void}){
  const [images,setImages]=useState(p?.images||[]),[variants,setVariants]=useState<Variant[]>(p?.variants.map(v=>({...v})).sort((a,b)=>Number(a.size)-Number(b.size))||[{size:'38',stock:null},{size:'40',stock:null},{size:'42',stock:null}]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [imageBlocked,setImageBlocked]=useState(false);
- async function save(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(imageBlocked||busy)return;setBusy(true);setError('');const d=new FormData(e.currentTarget);const value={name:d.get('name'),category:d.get('category'),description:d.get('description'),pricePaise:Math.round(Number(d.get('price'))*100),active:d.get('active')==='on',images,variants,version:p?.version};try{await api(p?'/admin/products/'+p._id:'/admin/products',json(p?'PUT':'POST',value));onSaved()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ async function save(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(imageBlocked||busy)return;setBusy(true);setError('');const d=new FormData(e.currentTarget);const highlights=String(d.get('highlights')||'').split('\n').map(s=>s.trim()).filter(Boolean);const value={name:d.get('name'),category:d.get('category'),description:d.get('description'),highlights,washCare:String(d.get('washCare')||''),additionalInfo:String(d.get('additionalInfo')||''),productCode:String(d.get('productCode')||''),pricePaise:Math.round(Number(d.get('price'))*100),active:d.get('active')==='on',images,variants,version:p?.version};try{await api(p?'/admin/products/'+p._id:'/admin/products',json(p?'PUT':'POST',value));onSaved()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
  return <Paper variant="outlined" component="form" onSubmit={save} sx={{p:3,mb:3}}>
   <Stack spacing={2}>
    <Typography variant="h5">{p?'Edit product':'New product'}</Typography>
    <TextField label="Name" name="name" required defaultValue={p?.name}/>
+   <TextField label="Product code (optional)" name="productCode" slotProps={{htmlInput:{maxLength:60}}} defaultValue={p?.productCode||''} placeholder="e.g. 6029"/>
    <Stack direction={{xs:'column',sm:'row'}} spacing={2}>
     <FormControl fullWidth required>
      <InputLabel>Collection</InputLabel>
@@ -115,6 +116,9 @@ function ProductForm({product:p,categories,onSaved,onClose}:{product:Product|nul
     <TextField label="Price (₹)" name="price" type="number" fullWidth slotProps={{htmlInput:{min:1,step:'0.01'}}} required defaultValue={p?p.pricePaise/100:''}/>
    </Stack>
    <TextField label="Description" name="description" multiline rows={3} required defaultValue={p?.description}/>
+   <TextField label="Product highlights (one per line, optional)" name="highlights" multiline rows={4} defaultValue={p?.highlights?.join('\n')||''} placeholder="Designer open-front Jodhpuri styling&#10;Intricate embroidered detailing"/>
+   <TextField label="Wash & care (optional)" name="washCare" slotProps={{htmlInput:{maxLength:300}}} defaultValue={p?.washCare||''} placeholder="Dry clean only."/>
+   <TextField label="Additional information (optional)" name="additionalInfo" multiline rows={2} slotProps={{htmlInput:{maxLength:500}}} defaultValue={p?.additionalInfo||''} placeholder="Actual product colour may vary slightly due to lighting and screen settings."/>
    <ImageUpload label="Actual product photographs" multiple folder="products" capacity={8-images.length} disabled={busy} onUploaded={url=>setImages(old=>[...old,url])} onBlocked={setImageBlocked}/>
    {!!images.length&&<Stack direction="row" spacing={1.5} useFlexGap sx={{flexWrap:'wrap'}}>{images.map((im,i)=><Stack key={i} spacing={0.5} sx={{alignItems:'center'}}><Box component="img" src={im} alt={'Product photo '+(i+1)} sx={{width:72,height:92,objectFit:'cover'}}/><Button size="small" color="inherit" type="button" onClick={()=>setImages(old=>old.filter((_,n)=>n!==i))}>Remove</Button></Stack>)}</Stack>}
    <Typography variant="h6">Sizes and stock</Typography>

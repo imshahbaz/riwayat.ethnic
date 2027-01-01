@@ -45,7 +45,7 @@ mountCategoryRoutes(app,{repo,admin,fail,catalogWrite});
 const verification=createEmailVerification({repo,secret:env.JWT_SECRET,provider:emailProvider,demo:emailProvider instanceof DemoEmailProvider});
 const limits=createRateLimits(demo);
 const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limits,fail,verification});
-const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
+const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,...(p.highlights?.length?{highlights:p.highlights}:{}),...(p.washCare?{washCare:p.washCare}:{}),...(p.additionalInfo?{additionalInfo:p.additionalInfo}:{}),...(p.productCode?{productCode:p.productCode}:{}),pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
 if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
 app.get('/api/health',async(_,res)=>{
  try{await repo.health();res.json({ok:true});}

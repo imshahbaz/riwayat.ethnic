@@ -11,7 +11,7 @@ import {type Category} from './pages/categories';
 import {indianStates,indianUnionTerritories} from '../server/lib/india-regions.js';
 const Admin=lazy(()=>import('./pages/admin'));
 type Variant={size:string;stock:number|null};
-type Product={_id:string;name:string;category:string;description:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
+type Product={_id:string;name:string;category:string;description:string;highlights?:string[];washCare?:string;additionalInfo?:string;productCode?:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
 type Config={demo:boolean;whatsapp:string;shippingPaise:number};
 type BagItem={productId:string;size:string;quantity:number};
 type Order={_id:string;orderNumber?:number;status:string;version:number;totalPaise:number;tracking?:string;courierName?:string;trackingId?:string;createdAt:string;customer:{name:string;email:string;phone:string;address:string;city:string;state:string;pin:string;notes:string};lines:{name:string;size:string;quantity:number;unitPricePaise:number}[]};
@@ -217,7 +217,8 @@ function ProductDetail({product:p,loading,onAdd}:{product?:Product;loading:boole
    </Grid>
    <Grid size={{xs:12,md:6}}>
     <Button variant="text" href="#/shop" sx={{mb:2,px:0}}>← Collections</Button>
-    <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.5rem'},mb:1.5}}>{p.name}</Typography>
+    <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.5rem'},mb:1}}>{p.name}</Typography>
+    {!!p.productCode&&<Typography variant="body1" color="text.secondary" sx={{mb:1.5,fontWeight:500}}>Product Code: {p.productCode}</Typography>}
     <Typography variant="h5" sx={{mb:3}}>{money(p.pricePaise)}</Typography>
     <FormControl fullWidth sx={{mb:2.5}}>
      <InputLabel>Select size</InputLabel>
@@ -228,7 +229,10 @@ function ProductDetail({product:p,loading,onAdd}:{product?:Product;loading:boole
     </FormControl>
     <Button variant="contained" size="large" fullWidth disabled={!size} onClick={()=>onAdd(p,size)} sx={{mb:1.5}}>Add to bag →</Button>
     <Typography variant="caption" color="text.secondary" sx={{display:'block',mb:3}}>Availability will be confirmed before payment.</Typography>
-    <Typography color="text.secondary" sx={{whiteSpace:'pre-line'}}>{p.description}</Typography>
+    <Typography color="text.secondary" sx={{whiteSpace:'pre-line',mb:3}}>{p.description}</Typography>
+    {!!p.highlights?.length&&<Accordion defaultExpanded variant="outlined"><AccordionSummary expandIcon={<ExpandMoreIcon/>}><Typography sx={{fontWeight:600}}>Product Highlights</Typography></AccordionSummary><AccordionDetails><ul style={{margin:0,paddingLeft:20}}>{p.highlights.map((h,i)=><li key={i}><Typography variant="body2" color="text.secondary" sx={{py:0.25}}>{h}</Typography></li>)}</ul></AccordionDetails></Accordion>}
+    {!!p.washCare&&<Accordion variant="outlined"><AccordionSummary expandIcon={<ExpandMoreIcon/>}><Typography sx={{fontWeight:600}}>Wash &amp; Care</Typography></AccordionSummary><AccordionDetails><Typography variant="body2" color="text.secondary">{p.washCare}</Typography></AccordionDetails></Accordion>}
+    {!!p.additionalInfo&&<Accordion variant="outlined"><AccordionSummary expandIcon={<ExpandMoreIcon/>}><Typography sx={{fontWeight:600}}>Additional Information</Typography></AccordionSummary><AccordionDetails><Typography variant="body2" color="text.secondary">{p.additionalInfo}</Typography></AccordionDetails></Accordion>}
    </Grid>
   </Grid>
  </Container>;
