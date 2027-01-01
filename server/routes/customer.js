@@ -52,10 +52,11 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
  }
 
  const authLimit=limiter(12,15*60*1000);
- const verificationLimit=limiter(30,15*60*1000);
+ const registerLimit=limiter(5,15*60*1000);
+ const verificationLimit=limiter(10,15*60*1000);
  const handleVerification=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(e instanceof VerificationError)return fail(res,e.message,e.status);throw e;}};
  const pending=(res,result)=>res.cookie(verificationCookie,result.token,verificationCookieOptions).status(202).json(result.verification);
- app.post('/api/customer/register',authLimit,handleVerification(async(req,res)=>{
+ app.post('/api/customer/register',registerLimit,handleVerification(async(req,res)=>{
   const p=registerSchema.parse(req.body),id=customerKey(p.email);
   if(await repo.findCustomerByEmail(p.email))return fail(res,'An account with this email already exists. Please sign in to continue.',409);
   const passwordHash=await hashPassword(p.password);
