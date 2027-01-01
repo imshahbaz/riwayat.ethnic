@@ -86,7 +86,21 @@ app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEB
  const name=randomUUID()+'.webp';await writeFile(path.join(uploadDir,folder,name),b,{flag:'wx'});
  res.json({url:'/uploads/'+folder+'/'+name,bytes:b.length,...dimensions});
 });
-app.get('/api/admin/orders',admin,async(_,res)=>res.json((await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))));
+app.get('/api/admin/orders',admin,async(req,res)=>{
+ const s=typeof req.query.status==='string'?req.query.status:'';
+ const cursor=typeof req.query.cursor==='string'?req.query.cursor:'';
+ const hasPaging=req.query.limit!==undefined||req.query.cursor!==undefined;
+ const limit=Math.min(100,Math.max(1,Number(req.query.limit)||20));
+ let list=(await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b._id.localeCompare(a._id));
+ if(s)list=list.filter(o=>o.status===s);
+ if(!hasPaging)return res.json(list);
+ if(cursor){const [cAt,cId]=cursor.split('|');if(cAt&&cId)list=list.filter(o=>o.createdAt<cAt||(o.createdAt===cAt&&o._id<cId));}
+ const slice=list.slice(0,limit+1);
+ const hasMore=slice.length>limit;
+ const page=hasMore?slice.slice(0,limit):slice;
+ const nextCursor=hasMore&&page.length?page[page.length-1].createdAt+'|'+page[page.length-1]._id:null;
+ res.json({orders:page,nextCursor,hasMore});
+});
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
  const p=orderUpdateSchema.parse(req.body);
  const order=await repo.get('orders',req.params.id);if(!order)return fail(res,'Order not found.',404);

@@ -313,12 +313,15 @@ function Checkout({products,bag,config,customer:account,clear,onSessionExpired}:
 }
 const nextStatuses:Record<string,string[]>={pending_payment:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['completed'],completed:[],cancelled:[]};
 function Admin({config,route,onChange}:{config:Config;route:string;onChange:()=>void}){
- const [logged,setLogged]=useState(false),[checking,setChecking]=useState(true),[products,setProducts]=useState<Product[]>([]),[categories,setCategories]=useState<Category[]>([]),[orders,setOrders]=useState<Order[]>([]),[editing,setEditing]=useState<Product|null>(null),[newProduct,setNewProduct]=useState(false),[message,setMessage]=useState('');
+ const [logged,setLogged]=useState(false),[checking,setChecking]=useState(true),[products,setProducts]=useState<Product[]>([]),[categories,setCategories]=useState<Category[]>([]),[orders,setOrders]=useState<Order[]>([]),[nextCursor,setNextCursor]=useState<string|null>(null),[hasMore,setHasMore]=useState(false),[cursorStack,setCursorStack]=useState<(string|undefined)[]>([]),[currentCursor,setCurrentCursor]=useState<string|undefined>(undefined),[loadingOrders,setLoadingOrders]=useState(false),[editing,setEditing]=useState<Product|null>(null),[newProduct,setNewProduct]=useState(false),[message,setMessage]=useState(''),[orderStatus,setOrderStatus]=useState('all');
  const tab=route==='/admin/categories'?'categories':route==='/admin/products'?'products':'orders';
  useEffect(()=>{setEditing(null);setNewProduct(false)},[tab]);
- const reload=()=>Promise.all([api<Product[]>('/admin/products'),api<Order[]>('/admin/orders'),api<Category[]>('/admin/categories')]).then(([p,o,c])=>{setProducts(p);setOrders(o);setCategories(c);setMessage('')}).catch(e=>setMessage(e.message));
+ const ordersUrl=(statusFilter:string,cursor?:string)=>'/admin/orders?limit=20'+(statusFilter!=='all'?'&status='+encodeURIComponent(statusFilter):'')+(cursor?'&cursor='+encodeURIComponent(cursor):'');
+ const reload=(statusFilter=orderStatus,cursor=currentCursor)=>{setLoadingOrders(true);return Promise.all([api<Product[]>('/admin/products'),api<{orders:Order[];nextCursor:string|null;hasMore:boolean}>(ordersUrl(statusFilter,cursor)),api<Category[]>('/admin/categories')]).then(([p,o,c])=>{setProducts(p);setOrders(o.orders);setNextCursor(o.nextCursor);setHasMore(o.hasMore);setCategories(c);setMessage('')}).catch(e=>setMessage(e.message)).finally(()=>setLoadingOrders(false))};
+ const goNext=()=>{if(!hasMore||!nextCursor||loadingOrders)return;setCursorStack(s=>[...s,currentCursor]);setCurrentCursor(nextCursor);void reload(orderStatus,nextCursor)};
+ const goPrev=()=>{if(!cursorStack.length||loadingOrders)return;const prev=cursorStack[cursorStack.length-1];setCursorStack(s=>s.slice(0,-1));setCurrentCursor(prev);void reload(orderStatus,prev)};
  useEffect(()=>{api('/admin/session').then(()=>setLogged(true)).catch(()=>{}).finally(()=>setChecking(false))},[]);
- useEffect(()=>{if(logged)void reload()},[logged]);
+ useEffect(()=>{if(logged){setCursorStack([]);setCurrentCursor(undefined);void reload(orderStatus,undefined)}},[logged,orderStatus]);
  async function login(e:React.FormEvent<HTMLFormElement>){e.preventDefault();try{await api('/admin/login',json('POST',Object.fromEntries(new FormData(e.currentTarget))));setLogged(true);setMessage('')}catch(e){setMessage((e as Error).message)}}
  async function logout(){try{await api('/admin/logout',json('POST',{}));setLogged(false);setProducts([]);setOrders([]);setCategories([])}catch(e){setMessage((e as Error).message)}}
  if(checking)return <Container maxWidth="sm" sx={{py:8,textAlign:'center'}}><Typography color="text.secondary">Checking session…</Typography></Container>;
@@ -350,7 +353,7 @@ function Admin({config,route,onChange}:{config:Config;route:string;onChange:()=>
     <Tab value="products" label={'Products ('+products.length+')'}/>
     <Tab value="categories" label={'Categories ('+categories.length+')'}/>
    </Tabs>
-   <Button size="small" variant="outlined" onClick={reload}>Refresh</Button>
+   <Button size="small" variant="outlined" onClick={()=>void reload()}>Refresh</Button>
   </Box>
   {message&&<Alert severity="error">{message}</Alert>}
   {tab==='categories'?<CategoryAdmin categories={categories} products={products} onChange={()=>{void reload();onChange()}}/>:tab==='products'?<Container maxWidth="lg" sx={{py:4}}>
@@ -372,10 +375,20 @@ function Admin({config,route,onChange}:{config:Config;route:string;onChange:()=>
    </Card>)}</Stack>
    {!products.length&&<Paper variant="outlined" sx={{p:4,textAlign:'center'}}><Typography color="text.secondary">{categories.length?'Add your first real product.':<>Create a <a href="#/admin/categories">category</a> before adding a product.</>}</Typography></Paper>}
   </Container>:<Container maxWidth="lg" sx={{py:4}}>
-   <Typography variant="h4" sx={{mb:1}}>Orders</Typography>
+   <Stack direction={{xs:'column',sm:'row'}} spacing={2} sx={{justifyContent:'space-between',alignItems:{sm:'center'},mb:2}}>
+    <Typography variant="h4">Orders</Typography>
+    <FormControl size="small" sx={{minWidth:200}}>
+     <InputLabel>Filter by status</InputLabel>
+     <Select label="Filter by status" value={orderStatus} onChange={e=>setOrderStatus(e.target.value)}>
+      <MenuItem value="all">All statuses</MenuItem>
+      {Object.keys(nextStatuses).map(s=><MenuItem key={s} value={s}>{label(s)}</MenuItem>)}
+     </Select>
+    </FormControl>
+   </Stack>
    <Typography variant="body2" color="text.secondary" sx={{mb:3}}>Confirm availability, update inventory manually and verify that payment has been received before marking confirmed. Enter the courier name and tracking ID when shipping. Orders do not reserve stock.</Typography>
    {!orders.length&&<Paper variant="outlined" sx={{p:4,textAlign:'center'}}><Typography color="text.secondary">No orders yet.</Typography></Paper>}
    <Stack spacing={2}>{orders.map(o=><OrderCard key={o._id+o.version} order={o} reload={reload}/>)}</Stack>
+   {(cursorStack.length>0||hasMore)&&<Stack direction="row" spacing={2} sx={{justifyContent:'center',alignItems:'center',mt:3}}><Button variant="outlined" size="small" disabled={!cursorStack.length||loadingOrders} onClick={goPrev}>← Previous</Button><Typography variant="body2">Page {cursorStack.length+1}</Typography><Button variant="outlined" size="small" disabled={!hasMore||!nextCursor||loadingOrders} onClick={goNext}>Next →</Button></Stack>}
   </Container>}
  </Box>;
 }
