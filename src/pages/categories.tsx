@@ -55,8 +55,9 @@ export function CategoryAdmin({categories,products,onChange}:{categories:Categor
   </Stack>
   {error&&<Alert severity="error" sx={{mb:2}}>{error}</Alert>}
   {message&&<Alert severity="success" sx={{mb:2}}>{message}</Alert>}
-  {(editing||creating)&&<CategoryForm key={editing?editing._id+':'+editing.version:'new'} category={editing} onCancel={reset} onSaved={saved}/>}
+  {creating&&<CategoryForm key="new" category={null} onCancel={reset} onSaved={saved}/>}
   <Stack spacing={2}>{categories.map(c=>{
+   if(editing?._id===c._id)return <CategoryForm key={c._id+':'+c.version} category={editing} onCancel={reset} onSaved={saved}/>;
    const count=products.filter(p=>p.category===c._id).length;
    return <Card key={c._id} sx={{p:2}}>
     <Stack direction={{xs:'column',sm:'row'}} spacing={2} sx={{alignItems:{sm:'center'}}}>
@@ -68,7 +69,7 @@ export function CategoryAdmin({categories,products,onChange}:{categories:Categor
       <Typography variant="caption" sx={{display:'inline-block',bgcolor:'#e9dfca',px:1,py:0.25,borderRadius:1}}>{c.active?'Active':'Inactive'}</Typography>
      </Box>
      <Stack direction="row" spacing={1}>
-      <Button variant="outlined" size="small" disabled={busy} onClick={()=>{setEditing(c);setCreating(false);setError('');setMessage('');window.scrollTo(0,0)}}>Edit</Button>
+      <Button variant="outlined" size="small" disabled={busy} onClick={()=>{setEditing(c);setCreating(false);setError('');setMessage('')}}>Edit</Button>
       <Button variant="outlined" size="small" color="error" disabled={busy||count>0} title={count?'Move products to another category first':'Delete category'} onClick={()=>remove(c)}>Delete</Button>
      </Stack>
     </Stack>
