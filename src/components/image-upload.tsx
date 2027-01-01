@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,Box,Button,Paper,Stack,Typography} from '@mui/material';
-import {api} from './api';
-import {optimizeImage,formatBytes,TARGET_BYTES,type OptimizedImage} from './image-compression.js';
+import {api} from '../lib/api';
+import {optimizeImage,formatBytes,TARGET_BYTES,type OptimizedImage} from '../lib/image-compression.js';
 
 type PendingImage=OptimizedImage&{id:number;preview:string};
 type UploadedImage=OptimizedImage&{url:string;id:number};

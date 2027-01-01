@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Alert,Box,Button,Card,Checkbox,Chip,Container,Divider,FormControl,FormControlLabel,InputLabel,ListSubheader,MenuItem,Paper,Select,Stack,Step,StepLabel,Stepper,Tab,Tabs,TextField,Typography} from '@mui/material';
-import {api,json,money} from './api';
-import {indianStates,indianUnionTerritories} from '../server/india-regions.js';
+import {api,json,money} from '../lib/api';
+import {indianStates,indianUnionTerritories} from '../../server/lib/india-regions.js';
 
 export type Customer={name:string;email:string;customerNumber?:number};
 export type SavedAddress={_id:string;name:string;phone:string;address:string;city:string;state:string;pin:string;isDefault:boolean;version:number;createdAt:string;updatedAt:string};

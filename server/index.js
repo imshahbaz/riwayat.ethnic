@@ -9,13 +9,13 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
-import {makeRepository} from './repository.js';
-import {productSchema,checkoutSchema,calculateOrder,transitions,orderUpdateSchema,shippingUpdate} from './domain.js';
-import {mountCustomerRoutes,normalizeEmail,saveCustomerAddressIfNew} from './customer.js';
-import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './categories.js';
-import {validateWebP,MAX_WEBP_BYTES} from './webp.js';
-import {createEmailProvider,DemoEmailProvider} from './email.js';
-import {createEmailVerification} from './email-verification.js';
+import {makeRepository} from './lib/repository.js';
+import {productSchema,checkoutSchema,calculateOrder,transitions,orderUpdateSchema,shippingUpdate} from './lib/domain.js';
+import {mountCustomerRoutes,normalizeEmail,saveCustomerAddressIfNew} from './routes/customer.js';
+import {migrateCategories,activeProducts,createCatalogWrite,mountCategoryRoutes} from './routes/categories.js';
+import {validateWebP,MAX_WEBP_BYTES} from './lib/webp.js';
+import {createEmailProvider,DemoEmailProvider} from './services/email.js';
+import {createEmailVerification} from './services/email-verification.js';
 const env=process.env,prod=env.NODE_ENV==='production',demo=env.DEMO_MODE==='true';
 if(prod&&demo)throw Error('DEMO_MODE must be false in production.');
 if(!demo&&!env.MONGO_URI)throw Error('MONGO_URI is required.');
@@ -87,19 +87,16 @@ app.post('/api/admin/uploads',admin,express.raw({type:'image/webp',limit:MAX_WEB
  res.json({url:'/uploads/'+folder+'/'+name,bytes:b.length,...dimensions});
 });
 app.get('/api/admin/orders',admin,async(req,res)=>{
- const s=typeof req.query.status==='string'?req.query.status:'';
+ const status=typeof req.query.status==='string'?req.query.status:'';
  const cursor=typeof req.query.cursor==='string'?req.query.cursor:'';
  const hasPaging=req.query.limit!==undefined||req.query.cursor!==undefined;
  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||20));
- let list=(await repo.list('orders')).map(({requestHash,...o})=>o).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b._id.localeCompare(a._id));
- if(s)list=list.filter(o=>o.status===s);
- if(!hasPaging)return res.json(list);
- if(cursor){const [cAt,cId]=cursor.split('|');if(cAt&&cId)list=list.filter(o=>o.createdAt<cAt||(o.createdAt===cAt&&o._id<cId));}
- const slice=list.slice(0,limit+1);
- const hasMore=slice.length>limit;
- const page=hasMore?slice.slice(0,limit):slice;
- const nextCursor=hasMore&&page.length?page[page.length-1].createdAt+'|'+page[page.length-1]._id:null;
- res.json({orders:page,nextCursor,hasMore});
+ const rows=(await repo.listAdminOrders({status,cursor:hasPaging?cursor:'',limit:hasPaging?limit+1:0})).map(({requestHash,...o})=>o);
+ if(!hasPaging)return res.json(rows);
+ const hasMore=rows.length>limit;
+ const orders=hasMore?rows.slice(0,limit):rows;
+ const nextCursor=hasMore&&orders.length?orders[orders.length-1].createdAt+'|'+orders[orders.length-1]._id:null;
+ res.json({orders,nextCursor,hasMore});
 });
 app.patch('/api/admin/orders/:id',admin,async(req,res)=>{
  const p=orderUpdateSchema.parse(req.body);

@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {makeRepository} from '../server/repository.js';
-import {createEmailVerification,OTP_COOLDOWN,OTP_TTL} from '../server/email-verification.js';
-import {createEmailProvider,BrevoEmailProvider,DemoEmailProvider} from '../server/email.js';
+import {makeRepository} from '../server/lib/repository.js';
+import {createEmailVerification,OTP_COOLDOWN,OTP_TTL} from '../server/services/email-verification.js';
+import {createEmailProvider,BrevoEmailProvider,DemoEmailProvider} from '../server/services/email.js';
 const email='test@example.com',id=createHash('sha256').update(email).digest('hex');
 const flow={flow:'register',email,name:'Test',passwordHash:'test-only-hash'};
 async function fixture(demo=true){
@@ -65,7 +65,7 @@ test('Brevo strategy sends transactional email; demo strategy forbidden outside 
  assert.deepEqual(JSON.parse(options.body),{sender:{email:'sender@example.com',name:'Riwayat'},to:[{email}],subject:'Verification',textContent:'Example message'});
 });
 test('legacy account needs verification before old sessions or password login can access orders',async()=>{
- const [{default:express},{default:cookieParser},{default:jwt},{scryptSync},{mountCustomerRoutes}] = await Promise.all([import('express'),import('cookie-parser'),import('jsonwebtoken'),import('node:crypto'),import('../server/customer.js')]);
+ const [{default:express},{default:cookieParser},{default:jwt},{scryptSync},{mountCustomerRoutes}] = await Promise.all([import('express'),import('cookie-parser'),import('jsonwebtoken'),import('node:crypto'),import('../server/routes/customer.js')]);
  const repo=await makeRepository({demo:true}),secret='test-only-secret-long-enough-for-session';
  const password='legacy-password',salt='legacy-test-salt';
  const passwordHash=salt+':'+scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:48*1024*1024}).toString('hex');

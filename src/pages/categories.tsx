@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {Alert,Box,Button,Card,Checkbox,FormControlLabel,Paper,Stack,TextField,Typography} from '@mui/material';
-import {api,json} from './api';
-import {ImageUpload} from './image-upload';
+import {api,json} from '../lib/api';
+import {ImageUpload} from '../components/image-upload';
 
 export type Category={_id:string;name:string;slug:string;description:string;image:string;active:boolean;displayOrder:number;version?:number};
 const slugify=(value:string)=>value.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');

@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {indianStates,indianUnionTerritories,indianRegions} from '../server/india-regions.js';
-import {checkoutSchema} from '../server/domain.js';
+import {indianStates,indianUnionTerritories,indianRegions} from '../server/lib/india-regions.js';
+import {checkoutSchema} from '../server/lib/domain.js';
 
 test('checkout accepts all 28 states and 8 union territories and rejects other values',()=>{
  assert.equal(indianStates.length,28);

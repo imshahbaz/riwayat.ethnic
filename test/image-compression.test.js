@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {optimizeImage,fitDimensions,TARGET_BYTES,MAX_INPUT_BYTES,MAX_UPLOAD_BYTES} from '../src/image-compression.js';
-import {validateWebP} from '../server/webp.js';
+import {optimizeImage,fitDimensions,TARGET_BYTES,MAX_INPUT_BYTES,MAX_UPLOAD_BYTES} from '../src/lib/image-compression.js';
+import {validateWebP} from '../server/lib/webp.js';
 
 const file=(type='image/jpeg',header=[255,216,255,0],size=1024)=>new File([Uint8Array.from(header),new Uint8Array(Math.max(0,size-header.length))],'photo.jpg',{type});
 function adapters(width,height,encodedSize,mime='image/webp'){

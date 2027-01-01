@@ -5,10 +5,10 @@ import {randomUUID} from 'node:crypto';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {calculateOrder,shippingUpdate,orderUpdateSchema} from '../server/domain.js';
-import {customerOrder} from '../server/customer.js';
-import {makeRepository} from '../server/repository.js';
-import {migrateCategories} from '../server/categories.js';
+import {calculateOrder,shippingUpdate,orderUpdateSchema} from '../server/lib/domain.js';
+import {customerOrder} from '../server/routes/customer.js';
+import {makeRepository} from '../server/lib/repository.js';
+import {migrateCategories} from '../server/routes/categories.js';
 const port=39177,base='http://127.0.0.1:'+port;let child,dir,cookie,buyerCookie,firstOrderId;
 async function call(url,method='GET',body,auth=false){const r=await fetch(base+'/api'+url,{method,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Cookie:typeof auth==='string'?auth:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie'),cookies:r.headers.getSetCookie()};}
 const cookieNamed=(response,name)=>response.cookies.find(c=>c.startsWith(name+'='))?.split(';')[0];

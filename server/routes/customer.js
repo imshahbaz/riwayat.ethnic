@@ -2,8 +2,8 @@ import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:cry
 import {promisify} from 'node:util';
 import jwt from 'jsonwebtoken';
 import {z} from 'zod';
-import {VerificationError} from './email-verification.js';
-import {addressSchema,addressFingerprint} from './domain.js';
+import {VerificationError} from '../services/email-verification.js';
+import {addressSchema,addressFingerprint} from '../lib/domain.js';
 
 const derive=promisify(scrypt);
 const scryptOptions={N:32768,r:8,p:3,maxmem:48*1024*1024};
@@ -126,10 +126,15 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   await repo.insert('addresses',doc);
   res.status(201).json({address:safeAddress(doc)});
  });
- app.put('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
-  const id=z.string().min(1).max(64).parse(req.params.id);
+ const ownedAddress=async(rawId,customerId)=>{
+  const id=z.string().min(1).max(64).parse(rawId);
   const existing=await repo.get('addresses',id);
-  if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
+  return existing&&existing.customerId===customerId?existing:null;
+ };
+ app.put('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
+  const existing=await ownedAddress(req.params.id,req.customer._id);
+  if(!existing)return fail(res,'Address not found.',404);
+  const id=existing._id;
   const parsed=addressSchema.safeParse(req.body);if(!parsed.success)return fail(res,parsed.error.issues[0].message);
   const version=z.number().int().min(0).parse(req.body.version);
   const data=parsed.data;
@@ -143,18 +148,18 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limiter,fail,verific
   res.json({address:safeAddress(updated)});
  });
  app.post('/api/customer/addresses/:id/default',requireCustomer,async(req,res)=>{
-  const id=z.string().min(1).max(64).parse(req.params.id);
-  const existing=await repo.get('addresses',id);
-  if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
+  const existing=await ownedAddress(req.params.id,req.customer._id);
+  if(!existing)return fail(res,'Address not found.',404);
+  const id=existing._id;
   await repo.clearDefaultAddress(req.customer._id,id);
   const updated=await repo.update('addresses',id,existing.version,{isDefault:true,updatedAt:new Date().toISOString()});
   if(!updated)return fail(res,'Address was modified. Reload and try again.',409);
   res.json({address:safeAddress(updated)});
  });
  app.delete('/api/customer/addresses/:id',requireCustomer,async(req,res)=>{
-  const id=z.string().min(1).max(64).parse(req.params.id);
-  const existing=await repo.get('addresses',id);
-  if(!existing||existing.customerId!==req.customer._id)return fail(res,'Address not found.',404);
+  const existing=await ownedAddress(req.params.id,req.customer._id);
+  if(!existing)return fail(res,'Address not found.',404);
+  const id=existing._id;
   const removed=await repo.remove('addresses',id,existing.version);
   if(!removed)return fail(res,'Address was modified. Reload and try again.',409);
   if(existing.isDefault){

@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {categoryIdSchema,safeImage} from './domain.js';
+import {categoryIdSchema,safeImage} from '../lib/domain.js';
 
 const slugSchema=z.string().trim().min(1).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/,'Use lowercase letters, numbers and single hyphens for the slug.');
 export const categorySchema=z.object({

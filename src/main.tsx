@@ -1,15 +1,15 @@
-import React,{useState,useEffect} from 'react';
+import React,{Suspense,lazy,useState,useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Accordion,AccordionDetails,AccordionSummary,Alert,AppBar,Badge,Box,Button,Card,CardContent,CardMedia,Checkbox,Chip,Container,CssBaseline,Divider,Drawer,FormControl,FormControlLabel,Grid,IconButton,InputLabel,List,ListItemButton,ListItemText,ListSubheader,MenuItem,Paper,Radio,RadioGroup,Select,Stack,Tab,Tabs,TextField,ThemeProvider,Toolbar,Typography} from '@mui/material';
+import {Accordion,AccordionDetails,AccordionSummary,Alert,AppBar,Badge,Box,Button,Card,CardContent,CardMedia,Chip,Container,CssBaseline,Divider,Drawer,FormControl,FormControlLabel,Grid,IconButton,InputLabel,List,ListItemButton,ListItemText,ListSubheader,MenuItem,Paper,Radio,RadioGroup,Select,Stack,TextField,ThemeProvider,Toolbar,Typography} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import {theme} from './theme';
-import {api,json,money,ApiError} from './api';
-import {Account,MyOrders,type Customer,type SavedAddress} from './customer';
-import {CategoryAdmin,type Category} from './categories';
-import {ImageUpload} from './image-upload';
-import {indianStates,indianUnionTerritories} from '../server/india-regions.js';
+import {theme} from './lib/theme';
+import {api,json,money,ApiError} from './lib/api';
+import {Account,MyOrders,type Customer,type SavedAddress} from './pages/customer';
+import {type Category} from './pages/categories';
+import {indianStates,indianUnionTerritories} from '../server/lib/india-regions.js';
+const Admin=lazy(()=>import('./pages/admin'));
 type Variant={size:string;stock:number|null};
 type Product={_id:string;name:string;category:string;description:string;pricePaise:number;images:string[];variants:Variant[];active:boolean;version?:number};
 type Config={demo:boolean;whatsapp:string;shippingPaise:number};
@@ -25,7 +25,7 @@ function App(){
  useEffect(()=>{localStorage.setItem('riwayat-bag',JSON.stringify(bag))},[bag]);
  useEffect(()=>{setMenu(false)},[route]);
  const add=(p:Product,size:string)=>{const stock=p.variants.find(v=>v.size===size)?.stock;const maxQty=stock===null?10:Math.min(stock||0,10);setBag(old=>{const exists=old.find(v=>v.productId===p._id&&v.size===size);if(exists)return old.map(v=>v===exists?{...v,quantity:Math.min(v.quantity+1,maxQty)}:v);return [...old,{productId:p._id,size,quantity:1}]});location.hash='/bag'};
- if(route.startsWith('/admin'))return <Admin config={config} route={route} onChange={refresh}/>;
+ if(route.startsWith('/admin'))return <Suspense fallback={<Container maxWidth="sm" sx={{py:8,textAlign:'center'}}><Typography color="text.secondary">Loading administration…</Typography></Container>}><Admin config={config} route={route} onChange={refresh}/></Suspense>;
  const selectedCategory=collections.find(c=>route==='/shop/'+c.slug);
  const onHome=route==='/';const count=bag.reduce((s,i)=>s+i.quantity,0);
  const navItems=[{label:'Home',href:'#/'},{label:'Collections',href:'#/shop'},{label:'About',href:'#/about'},{label:'Socials',href:'#/socials'},{label:customer?'My account':'Account',href:'#/account'},{label:'My orders',href:'#/orders'}];
@@ -310,173 +310,5 @@ function Checkout({products,bag,config,customer:account,clear,onSessionExpired}:
    <Button variant="contained" size="large" type="submit" disabled={pending}>{pending?'Placing order…':'Place order →'}</Button>
   </Stack>
  </Container>;
-}
-const nextStatuses:Record<string,string[]>={pending_payment:['confirmed','cancelled'],confirmed:['shipped','cancelled'],shipped:['completed'],completed:[],cancelled:[]};
-function Admin({config,route,onChange}:{config:Config;route:string;onChange:()=>void}){
- const [logged,setLogged]=useState(false),[checking,setChecking]=useState(true),[products,setProducts]=useState<Product[]>([]),[categories,setCategories]=useState<Category[]>([]),[orders,setOrders]=useState<Order[]>([]),[nextCursor,setNextCursor]=useState<string|null>(null),[hasMore,setHasMore]=useState(false),[cursorStack,setCursorStack]=useState<(string|undefined)[]>([]),[currentCursor,setCurrentCursor]=useState<string|undefined>(undefined),[loadingOrders,setLoadingOrders]=useState(false),[editing,setEditing]=useState<Product|null>(null),[newProduct,setNewProduct]=useState(false),[message,setMessage]=useState(''),[orderStatus,setOrderStatus]=useState('all');
- const tab=route==='/admin/categories'?'categories':route==='/admin/products'?'products':'orders';
- useEffect(()=>{setEditing(null);setNewProduct(false)},[tab]);
- const ordersUrl=(statusFilter:string,cursor?:string)=>'/admin/orders?limit=20'+(statusFilter!=='all'?'&status='+encodeURIComponent(statusFilter):'')+(cursor?'&cursor='+encodeURIComponent(cursor):'');
- const reload=(statusFilter=orderStatus,cursor=currentCursor)=>{setLoadingOrders(true);return Promise.all([api<Product[]>('/admin/products'),api<{orders:Order[];nextCursor:string|null;hasMore:boolean}>(ordersUrl(statusFilter,cursor)),api<Category[]>('/admin/categories')]).then(([p,o,c])=>{setProducts(p);setOrders(o.orders);setNextCursor(o.nextCursor);setHasMore(o.hasMore);setCategories(c);setMessage('')}).catch(e=>setMessage(e.message)).finally(()=>setLoadingOrders(false))};
- const goNext=()=>{if(!hasMore||!nextCursor||loadingOrders)return;setCursorStack(s=>[...s,currentCursor]);setCurrentCursor(nextCursor);void reload(orderStatus,nextCursor)};
- const goPrev=()=>{if(!cursorStack.length||loadingOrders)return;const prev=cursorStack[cursorStack.length-1];setCursorStack(s=>s.slice(0,-1));setCurrentCursor(prev);void reload(orderStatus,prev)};
- useEffect(()=>{api('/admin/session').then(()=>setLogged(true)).catch(()=>{}).finally(()=>setChecking(false))},[]);
- useEffect(()=>{if(logged){setCursorStack([]);setCurrentCursor(undefined);void reload(orderStatus,undefined)}},[logged,orderStatus]);
- async function login(e:React.FormEvent<HTMLFormElement>){e.preventDefault();try{await api('/admin/login',json('POST',Object.fromEntries(new FormData(e.currentTarget))));setLogged(true);setMessage('')}catch(e){setMessage((e as Error).message)}}
- async function logout(){try{await api('/admin/logout',json('POST',{}));setLogged(false);setProducts([]);setOrders([]);setCategories([])}catch(e){setMessage((e as Error).message)}}
- if(checking)return <Container maxWidth="sm" sx={{py:8,textAlign:'center'}}><Typography color="text.secondary">Checking session…</Typography></Container>;
- if(!logged)return <Container maxWidth="xs" sx={{py:8}}>
-  <Paper variant="outlined" sx={{p:4}}>
-   <Box component="img" src="/images/logo.png" alt="Riwayat" sx={{width:200,mx:'auto',mb:3,display:'block'}}/>
-   <Typography variant="h5" align="center" sx={{mb:3}}>Store administration</Typography>
-   <Stack component="form" spacing={2} onSubmit={login}>
-    <TextField label="Email" required type="email" autoComplete="username" name="email"/>
-    <TextField label="Password" required type="password" autoComplete="current-password" name="password"/>
-    {message&&<Alert severity="error">{message}</Alert>}
-    <Button variant="contained" type="submit">Sign in</Button>
-   </Stack>
-   <Button variant="text" href="#/" sx={{mt:2}}>← Back to storefront</Button>
-  </Paper>
- </Container>;
- return <Box sx={{minHeight:'100vh',bgcolor:'background.default'}}>
-  <AppBar position="static" color="inherit" elevation={0} sx={{borderBottom:1,borderColor:'divider',bgcolor:'background.default'}}>
-   <Toolbar sx={{justifyContent:'space-between'}}>
-    <Box component="a" href="#/"><Box component="img" src="/images/logo.png" alt="Riwayat" sx={{width:150}}/></Box>
-    <Typography sx={{fontWeight:600}}>Store administration</Typography>
-    <Button variant="outlined" size="small" onClick={logout}>Sign out</Button>
-   </Toolbar>
-  </AppBar>
-  {config.demo&&<Alert severity="info">LOCAL DEMO · Data resets when the server restarts.</Alert>}
-  <Box sx={{borderBottom:1,borderColor:'divider',px:3,display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:1}}>
-   <Tabs value={tab} onChange={(_,v)=>{location.hash=v==='orders'?'/admin':'/admin/'+v}}>
-    <Tab value="orders" label={'Orders ('+orders.length+')'}/>
-    <Tab value="products" label={'Products ('+products.length+')'}/>
-    <Tab value="categories" label={'Categories ('+categories.length+')'}/>
-   </Tabs>
-   <Button size="small" variant="outlined" onClick={()=>void reload()}>Refresh</Button>
-  </Box>
-  {message&&<Alert severity="error">{message}</Alert>}
-  {tab==='categories'?<CategoryAdmin categories={categories} products={products} onChange={()=>{void reload();onChange()}}/>:tab==='products'?<Container maxWidth="lg" sx={{py:4}}>
-   <Stack direction="row" sx={{mb:3,alignItems:"center",justifyContent:"space-between"}}>
-    <Typography variant="h4">Products &amp; inventory</Typography>
-    <Button variant="contained" disabled={!categories.length} onClick={()=>{setNewProduct(true);setEditing(null)}}>+ Add product</Button>
-   </Stack>
-   {(editing||newProduct)&&<ProductForm key={editing?editing._id:'new'} product={editing} categories={categories} onClose={()=>{setEditing(null);setNewProduct(false)}} onSaved={()=>{setEditing(null);setNewProduct(false);void reload();onChange()}}/>}
-   <Stack spacing={2}>{products.map(p=><Card key={p._id} sx={{p:2}}>
-    <Stack direction="row" spacing={2} sx={{alignItems:"center"}}>
-     <Box component="img" src={p.images[0]} alt={p.name} sx={{width:75,height:95,objectFit:'cover',flexShrink:0}}/>
-     <Box sx={{flex:1,minWidth:0}}>
-      <Typography variant="h6">{p.name}</Typography>
-      <Typography variant="body2" color="text.secondary">{money(p.pricePaise)} · {p.active&&categories.find(c=>c._id===p.category)?.active?'Visible':'Hidden'} · {categories.find(c=>c._id===p.category)?.name||'Unassigned'}</Typography>
-      <Typography variant="caption" color="text.secondary">{[...p.variants].sort((a,b)=>Number(a.size)-Number(b.size)).map(v=>v.size+': '+(v.stock===null?'Unlimited':v.stock===0?'Out of stock':v.stock)).join(' · ')}</Typography>
-     </Box>
-     <Button variant="outlined" size="small" onClick={()=>{setEditing(p);setNewProduct(false);window.scrollTo(0,0)}}>Edit</Button>
-    </Stack>
-   </Card>)}</Stack>
-   {!products.length&&<Paper variant="outlined" sx={{p:4,textAlign:'center'}}><Typography color="text.secondary">{categories.length?'Add your first real product.':<>Create a <a href="#/admin/categories">category</a> before adding a product.</>}</Typography></Paper>}
-  </Container>:<Container maxWidth="lg" sx={{py:4}}>
-   <Stack direction={{xs:'column',sm:'row'}} spacing={2} sx={{justifyContent:'space-between',alignItems:{sm:'center'},mb:2}}>
-    <Typography variant="h4">Orders</Typography>
-    <FormControl size="small" sx={{minWidth:200}}>
-     <InputLabel>Filter by status</InputLabel>
-     <Select label="Filter by status" value={orderStatus} onChange={e=>setOrderStatus(e.target.value)}>
-      <MenuItem value="all">All statuses</MenuItem>
-      {Object.keys(nextStatuses).map(s=><MenuItem key={s} value={s}>{label(s)}</MenuItem>)}
-     </Select>
-    </FormControl>
-   </Stack>
-   <Typography variant="body2" color="text.secondary" sx={{mb:3}}>Confirm availability, update inventory manually and verify that payment has been received before marking confirmed. Enter the courier name and tracking ID when shipping. Orders do not reserve stock.</Typography>
-   {!orders.length&&<Paper variant="outlined" sx={{p:4,textAlign:'center'}}><Typography color="text.secondary">No orders yet.</Typography></Paper>}
-   <Stack spacing={2}>{orders.map(o=><OrderCard key={o._id+o.version} order={o} reload={reload}/>)}</Stack>
-   {(cursorStack.length>0||hasMore)&&<Stack direction="row" spacing={2} sx={{justifyContent:'center',alignItems:'center',mt:3}}><Button variant="outlined" size="small" disabled={!cursorStack.length||loadingOrders} onClick={goPrev}>← Previous</Button><Typography variant="body2">Page {cursorStack.length+1}</Typography><Button variant="outlined" size="small" disabled={!hasMore||!nextCursor||loadingOrders} onClick={goNext}>Next →</Button></Stack>}
-  </Container>}
- </Box>;
-}
-function ProductForm({product:p,categories,onSaved,onClose}:{product:Product|null;categories:Category[];onSaved:()=>void;onClose:()=>void}){
- const [images,setImages]=useState(p?.images||[]),[variants,setVariants]=useState<Variant[]>(p?.variants.map(v=>({...v})).sort((a,b)=>Number(a.size)-Number(b.size))||[{size:'38',stock:null},{size:'40',stock:null},{size:'42',stock:null}]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const [imageBlocked,setImageBlocked]=useState(false);
- async function save(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(imageBlocked||busy)return;setBusy(true);setError('');const d=new FormData(e.currentTarget);const value={name:d.get('name'),category:d.get('category'),description:d.get('description'),pricePaise:Math.round(Number(d.get('price'))*100),active:d.get('active')==='on',images,variants,version:p?.version};try{await api(p?'/admin/products/'+p._id:'/admin/products',json(p?'PUT':'POST',value));onSaved()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- return <Paper variant="outlined" component="form" onSubmit={save} sx={{p:3,mb:3}}>
-  <Stack spacing={2}>
-   <Typography variant="h5">{p?'Edit product':'New product'}</Typography>
-   <TextField label="Name" name="name" required defaultValue={p?.name}/>
-   <Stack direction={{xs:'column',sm:'row'}} spacing={2}>
-    <FormControl fullWidth required>
-     <InputLabel>Collection</InputLabel>
-     <Select label="Collection" name="category" defaultValue={p?.category||''}>
-      {categories.map(c=><MenuItem key={c._id} value={c._id}>{c.name}{!c.active?' (inactive)':''}</MenuItem>)}
-     </Select>
-    </FormControl>
-    <TextField label="Price (₹)" name="price" type="number" fullWidth slotProps={{htmlInput:{min:1,step:'0.01'}}} required defaultValue={p?p.pricePaise/100:''}/>
-   </Stack>
-   <TextField label="Description" name="description" multiline rows={3} required defaultValue={p?.description}/>
-   <ImageUpload label="Actual product photographs" multiple folder="products" capacity={8-images.length} disabled={busy} onUploaded={url=>setImages(old=>[...old,url])} onBlocked={setImageBlocked}/>
-   {!!images.length&&<Stack direction="row" spacing={1.5} sx={{flexWrap:"wrap"}} useFlexGap>{images.map((im,i)=><Stack key={i} spacing={0.5} sx={{alignItems:"center"}}><Box component="img" src={im} alt={'Product photo '+(i+1)} sx={{width:72,height:92,objectFit:'cover'}}/><Button size="small" color="inherit" type="button" onClick={()=>setImages(old=>old.filter((_,n)=>n!==i))}>Remove</Button></Stack>)}</Stack>}
-   <Typography variant="h6">Sizes and stock</Typography>
-   {variants.map((v,i)=><Stack key={i} direction={{xs:'column',sm:'row'}} spacing={1.5} sx={{alignItems:{sm:'center'}}}>
-    <FormControl size="small" sx={{minWidth:110}} required>
-     <InputLabel>Size</InputLabel>
-     <Select label="Size" value={v.size} onChange={e=>{const next=e.target.value;setVariants(old=>old.map((item,n)=>n===i?{...item,size:next}:item).sort((a,b)=>Number(a.size)-Number(b.size)))}}>
-      {['34','36','38','40','42','44'].map(s=><MenuItem key={s} value={s} disabled={s!==v.size&&variants.some(item=>item.size===s)}>{s}</MenuItem>)}
-      {v.size&&!['34','36','38','40','42','44'].includes(v.size)&&<MenuItem value={v.size}>{v.size}</MenuItem>}
-     </Select>
-    </FormControl>
-    <FormControl size="small" sx={{minWidth:160}}>
-     <InputLabel>Stock status</InputLabel>
-     <Select label="Stock status" value={v.stock===null?'unlimited':v.stock===0?'out':'limited'} onChange={e=>{const mode=e.target.value;setVariants(old=>old.map((v,n)=>n===i?{...v,stock:mode==='unlimited'?null:mode==='out'?0:v.stock&&v.stock>0?v.stock:1}:v))}}>
-      <MenuItem value="unlimited">Unlimited stock</MenuItem>
-      <MenuItem value="out">Out of stock</MenuItem>
-      <MenuItem value="limited">Set quantity</MenuItem>
-     </Select>
-    </FormControl>
-    {v.stock!==null&&v.stock>0&&<TextField size="small" label="Stock" type="number" slotProps={{htmlInput:{min:0,max:10000}}} value={v.stock} required onChange={e=>setVariants(old=>old.map((v,n)=>n===i?{...v,stock:Number(e.target.value)}:v))} sx={{width:120}}/>}
-    <Button size="small" color="error" type="button" disabled={variants.length===1} onClick={()=>setVariants(old=>old.filter((_,n)=>n!==i))}>Remove</Button>
-   </Stack>)}
-   <Box><Button size="small" variant="outlined" type="button" disabled={!['34','36','38','40','42','44'].some(s=>!variants.some(v=>v.size===s))} onClick={()=>{const next=['34','36','38','40','42','44'].find(s=>!variants.some(v=>v.size===s));if(next)setVariants(old=>[...old,{size:next,stock:null}].sort((a,b)=>Number(a.size)-Number(b.size)))}}>+ Add size</Button></Box>
-   <FormControlLabel control={<Checkbox name="active" defaultChecked={p?.active??false}/>} label="Visible on storefront"/>
-   {error&&<Alert severity="error">{error}</Alert>}
-   <Stack direction="row" spacing={1.5}><Button variant="contained" type="submit" disabled={busy||imageBlocked||!images.length||!categories.length}>Save product</Button><Button variant="outlined" color="inherit" type="button" onClick={onClose}>Cancel</Button></Stack>
-  </Stack>
- </Paper>;
-}
-function OrderCard({order:o,reload}:{order:Order;reload:()=>Promise<void>}){const [status,setStatus]=useState(o.status),[courierName,setCourierName]=useState(o.courierName||''),[trackingId,setTrackingId]=useState(o.trackingId||''),[verified,setVerified]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const confirming=o.status==='pending_payment'&&status==='confirmed';
- const shipping=o.status!=='shipped'&&status==='shipped';
- const showShipping=status==='shipped'||status==='completed';
- const shippingChanged=courierName!==(o.courierName||'')||trackingId!==(o.trackingId||'');
- const sendShipping=showShipping&&(shipping||shippingChanged);
- const invalidShipping=sendShipping&&(!courierName.trim()||!trackingId.trim());
- async function save(){if(invalidShipping||(confirming&&!verified))return;setBusy(true);setError('');try{await api('/admin/orders/'+o._id,json('PATCH',{version:o.version,status,paymentVerified:verified,...(sendShipping?{courierName:courierName.trim(),trackingId:trackingId.trim()}:{})}));await reload()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- return <Paper variant="outlined" sx={{p:3}}>
-  <Stack direction="row" sx={{mb:1,alignItems:"flex-start",justifyContent:"space-between"}}>
-   <Box><Typography variant="h6">{o.customer.name}</Typography><Typography variant="caption" color="text.secondary">{o.orderNumber?'#'+o.orderNumber+' · ':''}{o._id} · {new Date(o.createdAt).toLocaleString('en-IN')}</Typography></Box>
-   <Chip label={label(o.status)} size="small"/>
-  </Stack>
-  <Typography variant="body2">{o.customer.phone} · {o.customer.email}</Typography>
-  <Typography variant="body2" color="text.secondary" sx={{mb:1}}>{o.customer.address}, {o.customer.city}, {o.customer.state} {o.customer.pin}</Typography>
-  {o.customer.notes&&<Typography variant="body2" sx={{mb:1}}>Notes: {o.customer.notes}</Typography>}
-  <Stack divider={<Divider/>} spacing={1} sx={{my:1.5}}>
-   {o.lines.map((l,i)=><Stack key={i} direction="row" sx={{justifyContent:"space-between"}}><Typography variant="body2">{l.name} · {l.size} × {l.quantity}</Typography><Typography variant="body2" sx={{fontWeight:600}}>{money(l.unitPricePaise*l.quantity)}</Typography></Stack>)}
-  </Stack>
-  <Typography sx={{mb:1,fontWeight:600}}>Total: {money(o.totalPaise)}</Typography>
-  <Button variant="text" size="small" target="_blank" rel="noreferrer" href={'https://wa.me/91'+o.customer.phone+'?text='+encodeURIComponent('Hi '+o.customer.name+', regarding your Riwayat order '+o._id+'.')} sx={{mb:2,px:0}}>Contact customer on WhatsApp ↗</Button>
-  <Stack spacing={2}>
-   <FormControl size="small" sx={{maxWidth:260}}>
-    <InputLabel>Status</InputLabel>
-    <Select label="Status" value={status} onChange={e=>setStatus(e.target.value)}>{[o.status,...nextStatuses[o.status]].map(s=><MenuItem value={s} key={s}>{label(s)}</MenuItem>)}</Select>
-   </FormControl>
-   {confirming&&<FormControlLabel control={<Checkbox checked={verified} onChange={e=>setVerified(e.target.checked)}/>} label="I have received and verified payment and adjusted inventory."/>}
-   {showShipping&&<Stack spacing={1}>
-    <Stack direction={{xs:'column',sm:'row'}} spacing={2}>
-     <TextField size="small" label="Courier name" fullWidth value={courierName} slotProps={{htmlInput:{maxLength:100}}} required={sendShipping} onChange={e=>setCourierName(e.target.value)} placeholder="e.g. Blue Dart"/>
-     <TextField size="small" label="Tracking ID" fullWidth value={trackingId} slotProps={{htmlInput:{maxLength:250}}} required={sendShipping} onChange={e=>setTrackingId(e.target.value)} placeholder="Enter tracking or AWB number"/>
-    </Stack>
-    {shipping&&<Typography variant="caption" color="text.secondary">Both fields are required to mark this order as shipped.</Typography>}
-   </Stack>}
-   {o.tracking&&!o.courierName&&!o.trackingId&&<Typography variant="caption" color="text.secondary">Previous courier / tracking: {o.tracking}</Typography>}
-   {error&&<Alert severity="error">{error}</Alert>}
-   <Box><Button variant="contained" disabled={busy||(confirming&&!verified)||invalidShipping} onClick={save}>{busy?'Saving…':shipping?'Mark as shipped':confirming?'Confirm payment':o.status==='shipped'&&status==='completed'?'Mark delivered':'Save update'}</Button></Box>
-  </Stack>
- </Paper>;
 }
 createRoot(document.getElementById('root')!).render(<ThemeProvider theme={theme}><CssBaseline/><App/></ThemeProvider>);
