@@ -87,8 +87,9 @@ export function mountCustomerRoutes(app,{repo,secret,cookie,limits,fail,verifica
    const name=(payload.name||email.split('@')[0]).trim().slice(0,100);
    record={_id:String(customerNumber),customerNumber,name,email,avatar:payload.picture||'',authProvider:'google',passwordHash:null,createdAt:now,emailVerifiedAt:now,lastLoginAt:now};
    try{await repo.insert('customers',record);}catch(e){if(e.code===11000)record=await repo.findCustomerByEmail(email);else throw e;}
-  }else if(!record.emailVerifiedAt){
-   record=await repo.markEmailVerified(record._id,record.passwordHash,now)||record;
+  }else{
+   const name=(payload.name||record.name).trim().slice(0,100);
+   record=await repo.updateCustomerGoogleProfile(record._id,{name,avatar:payload.picture||record.avatar||'',lastLoginAt:now,emailVerifiedAt:now})||record;
   }
   issue(res,record).json({customer:safeCustomer(record)});
  });
