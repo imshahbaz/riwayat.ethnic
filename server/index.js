@@ -33,7 +33,7 @@ if(demo)await migrateCategories(repo);
 const catalogWrite=createCatalogWrite();
 const app=express();if(prod)app.set('trust proxy',1);
 app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:{directives:{imgSrc:["'self'","https:","data:","blob:"],upgradeInsecureRequests:prod?[]:null}}}));
+app.use(helmet({contentSecurityPolicy:{directives:{scriptSrc:["'self'","https://accounts.google.com"],frameSrc:["'self'","https://accounts.google.com"],connectSrc:["'self'","https://accounts.google.com"],styleSrc:["'self'","'unsafe-inline'","https://accounts.google.com"],imgSrc:["'self'","https:","data:","blob:"],upgradeInsecureRequests:prod?[]:null}}}));
 app.use(express.json({limit:'100kb'}),cookieParser());
 app.use('/uploads',express.static(uploadDir,{dotfiles:'deny',index:false,maxAge:'1d'}));
 app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');if(!['GET','HEAD','OPTIONS'].includes(req.method)){const origin=req.get('origin');if(origin&&origin!==(env.PUBLIC_ORIGIN||'http://localhost:5173'))return res.status(403).json({error:'Origin not allowed.'});if(prod&&!origin)return res.status(403).json({error:'Origin required.'});}next();});
