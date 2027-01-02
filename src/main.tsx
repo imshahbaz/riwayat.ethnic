@@ -608,7 +608,8 @@ function App() {
                         flexShrink: 0,
                         width: { xs: "62%", sm: "42%", md: "22%" },
                         scrollSnapAlign: "start",
-                        display: "block",
+                        display: "flex",
+                        flexDirection: "column",
                         textDecoration: "none",
                         color: "inherit",
                         overflow: "visible",
@@ -627,12 +628,20 @@ function App() {
                           bgcolor: "#dfcdb8",
                         }}
                       />
-                      <CardContent sx={{ p: { xs: 1.25, sm: 2 } }}>
+                      <CardContent
+                        sx={{
+                          p: { xs: 1.25, sm: 2 },
+                          flexGrow: 1,
+                          display: "flex",
+                          flexDirection: "column",
+                        }}
+                      >
                         <Typography variant="caption" color="text.secondary">
                           {collections.find((c) => c._id === p.category)?.name}
                         </Typography>
                         <Typography
                           variant="h6"
+                          noWrap
                           sx={{
                             fontFamily: "Georgia, serif",
                             my: 0.5,
@@ -643,7 +652,7 @@ function App() {
                         </Typography>
                         <Typography
                           variant="subtitle1"
-                          sx={{ fontWeight: 600 }}
+                          sx={{ fontWeight: 600, mt: 0.5 }}
                         >
                           {money(p.pricePaise)}
                         </Typography>
@@ -1407,7 +1416,8 @@ function ProductGrid({
             component="a"
             href={"#/product/" + p._id}
             sx={{
-              display: "block",
+              display: "flex",
+              flexDirection: "column",
               textDecoration: "none",
               color: "inherit",
               height: "100%",
@@ -1427,12 +1437,20 @@ function ProductGrid({
                 bgcolor: "#dfcdb8",
               }}
             />
-            <CardContent sx={{ p: { xs: 1.25, sm: 2 } }}>
+            <CardContent
+              sx={{
+                p: { xs: 1.25, sm: 2 },
+                flexGrow: 1,
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
               <Typography variant="caption" color="text.secondary">
                 {categories.find((c) => c._id === p.category)?.name}
               </Typography>
               <Typography
                 variant="h6"
+                noWrap
                 sx={{
                   fontFamily: "Georgia, serif",
                   my: 0.5,
@@ -1441,7 +1459,10 @@ function ProductGrid({
               >
                 {p.name}
               </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+              <Typography
+                variant="subtitle1"
+                sx={{ fontWeight: 600, mt: 0.5 }}
+              >
                 {money(p.pricePaise)}
               </Typography>
               {p.variants.every((v) => v.stock === 0) && (
