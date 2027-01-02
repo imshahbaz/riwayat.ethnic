@@ -750,13 +750,98 @@ function ProductForm({
             sx={{ flexWrap: "wrap" }}
           >
             {images.map((im, i) => (
-              <Stack key={i} spacing={0.5} sx={{ alignItems: "center" }}>
+              <Stack
+                key={im + "-" + i}
+                spacing={0.5}
+                sx={{ alignItems: "center" }}
+              >
                 <Box
                   component="img"
                   src={im}
                   alt={"Product photo " + (i + 1)}
-                  sx={{ width: 72, height: 92, objectFit: "cover" }}
+                  sx={{
+                    width: 72,
+                    height: 92,
+                    objectFit: "cover",
+                    border: i === 0 ? "2px solid" : "1px solid",
+                    borderColor: i === 0 ? "primary.main" : "divider",
+                  }}
                 />
+                {i === 0 ? (
+                  <Chip
+                    label="Thumbnail"
+                    size="small"
+                    color="primary"
+                    variant="outlined"
+                    sx={{ height: 22, fontSize: "0.7rem" }}
+                  />
+                ) : (
+                  <Button
+                    size="small"
+                    type="button"
+                    sx={{ minWidth: 0, px: 0.75, fontSize: "0.7rem" }}
+                    onClick={() =>
+                      setImages((old) => [
+                        old[i],
+                        ...old.filter((_, n) => n !== i),
+                      ])
+                    }
+                  >
+                    Set thumbnail
+                  </Button>
+                )}
+                {images.length > 1 && (
+                  <Stack direction="row" spacing={0.75}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="inherit"
+                      type="button"
+                      disabled={i === 0}
+                      sx={{
+                        minWidth: 32,
+                        px: 0.75,
+                        py: 0.25,
+                        fontSize: "0.95rem",
+                        fontWeight: 700,
+                        lineHeight: 1.2,
+                      }}
+                      onClick={() =>
+                        setImages((old) => {
+                          const next = [...old];
+                          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                          return next;
+                        })
+                      }
+                    >
+                      ←
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="inherit"
+                      type="button"
+                      disabled={i === images.length - 1}
+                      sx={{
+                        minWidth: 32,
+                        px: 0.75,
+                        py: 0.25,
+                        fontSize: "0.95rem",
+                        fontWeight: 700,
+                        lineHeight: 1.2,
+                      }}
+                      onClick={() =>
+                        setImages((old) => {
+                          const next = [...old];
+                          [next[i], next[i + 1]] = [next[i + 1], next[i]];
+                          return next;
+                        })
+                      }
+                    >
+                      →
+                    </Button>
+                  </Stack>
+                )}
                 <Button
                   size="small"
                   color="inherit"
