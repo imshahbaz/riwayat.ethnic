@@ -31,7 +31,7 @@ function App(){
  if(route.startsWith('/admin'))return <Suspense fallback={<Container maxWidth="sm" sx={{py:8,textAlign:'center'}}><Typography color="text.secondary">Loading administration…</Typography></Container>}><Admin config={config} route={route} onChange={refresh}/></Suspense>;
  const selectedCategory=collections.find(c=>route==='/shop/'+c.slug);
  const onHome=route==='/';const count=bag.reduce((s,i)=>s+i.quantity,0);
- const navItems=[{label:'Home',href:'#/'},{label:'Collections',href:'#/shop'},{label:'About',href:'#/about'},{label:'Socials',href:'#/socials'},{label:customer?'My account':'Account',href:'#/account'},{label:'My orders',href:'#/orders'}];
+ const navItems=[{label:'Home',href:'#/'},{label:'Collections',href:'#/shop'},{label:'About',href:'#/about'},{label:'Contact Us',href:'#/contact'},{label:customer?'My account':'Account',href:'#/account'},{label:'My orders',href:'#/orders'}];
  return <Box sx={{display:'flex',flexDirection:'column',minHeight:'100vh'}}>
   <Box sx={{textAlign:'center',py:1,px:1.5,bgcolor:'#24221e',color:'#f4e8ce',fontSize:11,letterSpacing:2}}>
    {config.demo?'LOCAL DEMO · Illustrative products, not for sale':'RIWAYAT · MEN’S OCCASION WEAR'}
@@ -129,7 +129,7 @@ function App(){
   </Container>}
   {(route==='/contact'||route==='/socials')&&<Container maxWidth="md" sx={{py:{xs:5,md:8}}}>
    <Typography variant="overline" color="secondary.main" sx={{fontWeight:700,letterSpacing:2.4}}>CONNECT WITH RIWAYAT</Typography>
-   <Typography variant="h2" sx={{mt:0.5,mb:4}}>Socials</Typography>
+   <Typography variant="h2" sx={{mt:0.5,mb:4}}>Contact Us</Typography>
    <Grid container spacing={3}>
     <Grid size={{xs:12,sm:6,md:config.whatsapp?4:6}}>
      <Card sx={{p:3,height:'100%',display:'flex',flexDirection:'column',justifyContent:'space-between'}}>
@@ -187,7 +187,7 @@ function App(){
    </Grid>
    <Grid size={{xs:6,md:3}}>
     <Typography variant="subtitle2" sx={{color:'#d6b67a',mb:1.5}}>Explore</Typography>
-    <Stack spacing={1}><a href="#/shop">Collections</a><a href="#/about">About us</a><a href="#/socials">Socials</a></Stack>
+    <Stack spacing={1}><a href="#/shop">Collections</a><a href="#/about">About us</a><a href="#/contact">Contact Us</a></Stack>
    </Grid>
    <Grid size={{xs:6,md:3}}>
     <Typography variant="subtitle2" sx={{color:'#d6b67a',mb:1.5}}>Customer care</Typography>
