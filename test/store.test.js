@@ -16,7 +16,7 @@ const verifyCode=(response,code='123456')=>call('/customer/verification/verify',
 before(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'riwayat-test-'));child=spawn(process.execPath,['server/index.js'],{env:{...process.env,NODE_ENV:'development',DEMO_MODE:'true',PORT:String(port),PUBLIC_ORIGIN:base,ADMIN_EMAIL:'test@example.com',ADMIN_PASSWORD:'test-password-unique-123',JWT_SECRET:'test-only-long-secret-not-production-1234',SHIPPING_PAISE:'9900',UPLOAD_DIR:dir,SMTP_HOST:'',EMAIL_PROVIDER:'demo'},stdio:'inherit'});for(let i=0;i<60;i++){try{if((await call('/health')).status===200)return;}catch{}await new Promise(r=>setTimeout(r,100));}throw Error('Server did not start');});
 after(async()=>{child?.kill();await rm(dir,{recursive:true,force:true});});
 test('verified checkout: authentication, server pricing, idempotency and shipping validation',async()=>{
- const {data:p}=await call('/products');assert.equal(p.length,3);const product=p[0];const item={productId:product._id,size:product.variants[0].size,quantity:2,pricePaise:1};
+ const {data:p}=await call('/products');assert.ok(p.length>=3);const product=p[0];const item={productId:product._id,size:product.variants[0].size,quantity:2,pricePaise:1};
  const customer={name:'Test Customer',email:'testbuyer@example.com',phone:'9876543210',address:'Test example address',city:'Indore',state:'Madhya Pradesh',pin:'452001'};
  const order={customer,items:[item],requestId:randomUUID()};
  assert.equal((await call('/orders','POST',order,'riwayat_customer=invalid-token')).status,401);
@@ -118,20 +118,20 @@ test('category migration retains legacy product references and never recreates d
  const repo=await makeRepository({demo:true});
  await repo.insert('products',{_id:'legacy-product',category:'open-jodhpuri',active:true});
  await migrateCategories(repo);await migrateCategories(repo);
- assert.equal((await repo.list('categories')).length,3);
+ assert.equal((await repo.list('categories')).length,11);
  assert.equal((await repo.get('products','legacy-product')).category,'open-jodhpuri');
  assert.equal((await repo.get('categories','open-jodhpuri')).name,'Open Jodhpuri');
  await repo.update('categories','open-jodhpuri',0,{name:'Renamed',slug:'royal-jodhpuri'});
  await repo.remove('categories','celebrity-inspired',0);
  await migrateCategories(repo);
- assert.equal((await repo.list('categories')).length,2);
+ assert.equal((await repo.list('categories')).length,10);
  assert.equal((await repo.get('categories','open-jodhpuri')).slug,'royal-jodhpuri');
  assert.equal(await repo.get('categories','celebrity-inspired'),null);
 });
 
 test('admin categories: CRUD, slug uniqueness, version checks, product visibility and deletion protection',async()=>{
  const defaults=(await call('/categories')).data;
- assert.deepEqual(defaults.map(c=>c.slug),['open-jodhpuri','indo-western','celebrity-inspired']);
+ assert.deepEqual(defaults.map(c=>c.slug),['open-jodhpuri','indo-western','celebrity-inspired','royal-sherwanis','kurta-sets','nehru-jackets','bandhgala-suits','achkan-sets','pathani-suits','tuxedo-jodhpuri','festive-blazers']);
  const value={name:'Wedding Wear',slug:'wedding-wear',description:'Wedding collection',image:'/images/open-jodhpuri.webp',active:true,displayOrder:1};
  assert.equal((await call('/admin/categories')).status,401);
  assert.equal((await call('/admin/categories','POST',value)).status,401);

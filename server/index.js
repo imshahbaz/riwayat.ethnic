@@ -47,7 +47,14 @@ const googleClientId=(env.GOOGLE_CLIENT_ID||'').trim();
 const limits=createRateLimits(demo);
 const getCustomer=mountCustomerRoutes(app,{repo,secret:env.JWT_SECRET,cookie,limits,fail,verification,googleClientId});
 const publicProduct=p=>({_id:p._id,name:p.name,category:p.category,description:p.description,...(p.highlights?.length?{highlights:p.highlights}:{}),...(p.washCare?{washCare:p.washCare}:{}),...(p.additionalInfo?{additionalInfo:p.additionalInfo}:{}),...(p.productCode?{productCode:p.productCode}:{}),pricePaise:p.pricePaise,images:p.images,variants:p.variants,active:p.active});
-if(demo){const fixtures=[['Black Heritage Open Jodhpuri','open-jodhpuri',429900],['Olive Asymmetric Indo-Western','indo-western',549900],['Statement Evening Jacket','celebrity-inspired',479900]];for(const [name,category,pricePaise] of fixtures)await repo.insert('products',{_id:randomUUID(),name,category,pricePaise,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:['/images/'+category+'.webp'],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date().toISOString()});}
+if(demo){
+ const cats=[['Open Jodhpuri','open-jodhpuri','/images/open-jodhpuri.webp',429900],['Indo-Western','indo-western','/images/indo-western.webp',549900],['Celebrity Inspired','celebrity-inspired','/images/celebrity-inspired.webp',479900],['Royal Sherwani','royal-sherwanis','/images/open-jodhpuri.webp',699900],['Festive Kurta','kurta-sets','/images/indo-western.webp',299900],['Nehru Jacket','nehru-jackets','/images/celebrity-inspired.webp',249900]];
+ for(const [label,category,img,basePrice] of cats){
+  for(let i=1;i<=10;i++){
+   await repo.insert('products',{_id:randomUUID(),name:`${label} Piece ${i}`,category,pricePaise:basePrice+(i-1)*20000,description:'Illustrative sample product for local preview. Replace with your actual product information and photographs.',images:[img],variants:['38','40','42','44'].map(size=>({size,stock:3})),active:true,version:0,createdAt:new Date(Date.now()-i*1000).toISOString()});
+  }
+ }
+}
 app.get('/api/health',async(_,res)=>{
  try{await repo.health();res.json({ok:true});}
  catch(error){

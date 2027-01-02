@@ -77,17 +77,17 @@ function App(){
      <Typography color="text.secondary">Find a silhouette for your next special occasion.</Typography>
     </Box>
     {!collections.length&&!loading&&<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">New collections coming soon.</Typography></Paper>}
-    <Grid container spacing={3}>{collections.map(c=><Grid size={{xs:12,sm:6,md:4}} key={c._id}>
-     <Card component="a" href={'#/shop/'+c.slug} sx={{display:'block',position:'relative',aspectRatio:'3/4',overflow:'hidden',bgcolor:c.image?'#dbc8ad':'#77634c',textDecoration:'none','&:hover img':{transform:'scale(1.035)'}}}>
+    <Stack direction="row" spacing={{xs:1.5,md:3}} sx={{overflowX:'auto',pb:1.5,scrollSnapType:'x mandatory',scrollbarWidth:'none','&::-webkit-scrollbar':{display:'none'}}}>
+     {collections.map(c=><Card key={c._id} component="a" href={'#/shop/'+c.slug} sx={{flexShrink:0,width:{xs:'68%',sm:'42%',md:'22%'},scrollSnapAlign:'start',display:'block',position:'relative',aspectRatio:'3/4',overflow:'hidden',bgcolor:c.image?'#dbc8ad':'#77634c',textDecoration:'none','&:hover img':{transform:'scale(1.035)'}}}>
       {c.image&&<Box component="img" src={c.image} alt={c.name+' style inspiration'} sx={{width:'100%',height:'100%',objectFit:'cover',transition:'transform .35s'}}/>}
       <Box sx={{position:'absolute',inset:'30% 0 0',background:'linear-gradient(transparent,#160e08be)'}}/>
-      <Box sx={{position:'absolute',inset:'auto 24px 24px',color:'white',zIndex:1}}>
-       <Typography variant="h4" sx={{fontFamily:'Georgia, serif',mb:0.5}}>{c.name}</Typography>
-       <Typography variant="body2" sx={{mb:1.5,opacity:0.9}}>{c.description}</Typography>
+      <Box sx={{position:'absolute',inset:{xs:'auto 14px 14px',sm:'auto 24px 24px'},color:'white',zIndex:1}}>
+       <Typography variant="h4" sx={{fontFamily:'Georgia, serif',mb:0.5,fontSize:{xs:'1.2rem',sm:'1.75rem',md:'2.125rem'}}}>{c.name}</Typography>
+       <Typography variant="body2" sx={{mb:1.5,opacity:0.9,display:{xs:'none',sm:'block'}}}>{c.description}</Typography>
        <Typography variant="caption" sx={{borderBottom:'1px solid #ddd',pb:0.5}}>Explore ↗</Typography>
       </Box>
-     </Card>
-    </Grid>)}</Grid>
+     </Card>)}
+    </Stack>
    </Container>
    <Divider/>
    <Container maxWidth="xl" sx={{py:{xs:6,md:10},textAlign:'center'}}>
@@ -95,7 +95,16 @@ function App(){
      <Typography variant="overline" color="secondary.main" sx={{letterSpacing:2.4,fontWeight:700}}>THE COLLECTION</Typography>
      <Typography variant="h2" sx={{fontSize:{xs:'2rem',md:'3rem'},mt:1}}>Discover the latest</Typography>
     </Box>
-    <ProductGrid products={products.slice(0,6)} categories={collections} loading={loading}/>
+    {loading?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">Loading collection…</Typography></Paper>:<Stack direction="row" spacing={{xs:1.5,md:3}} sx={{overflowX:'auto',pb:1.5,scrollSnapType:'x mandatory',textAlign:'left',scrollbarWidth:'none','&::-webkit-scrollbar':{display:'none'}}}>
+     {products.slice(0,6).map(p=><Card key={p._id} component="a" href={'#/product/'+p._id} sx={{flexShrink:0,width:{xs:'62%',sm:'42%',md:'22%'},scrollSnapAlign:'start',display:'block',textDecoration:'none',color:'inherit',overflow:'visible','& img':{transition:'transform 0.35s'},'&:hover img':{transform:'scale(1.04)'}}}>
+      <CardMedia component="img" image={p.images[0]} alt={p.name} loading="lazy" sx={{aspectRatio:'3/4',objectFit:'cover',bgcolor:'#dfcdb8'}}/>
+      <CardContent sx={{p:{xs:1.25,sm:2}}}>
+       <Typography variant="caption" color="text.secondary">{collections.find(c=>c._id===p.category)?.name}</Typography>
+       <Typography variant="h6" sx={{fontFamily:'Georgia, serif',my:0.5,fontSize:{xs:'0.95rem',sm:'1.25rem'}}}>{p.name}</Typography>
+       <Typography variant="subtitle1" sx={{fontWeight:600}}>{money(p.pricePaise)}</Typography>
+      </CardContent>
+     </Card>)}
+    </Stack>}
     <Button variant="text" href="#/shop" sx={{mt:4}}>View all pieces →</Button>
    </Container>
   </>}
@@ -210,9 +219,9 @@ function ShopPage({route,collections,loadingMeta,selectedCategory}:{route:string
    <Typography variant="h2" sx={{fontSize:{xs:'2.2rem',md:'3.2rem'},my:1}}>{route==='/shop'?'All collections':selectedCategory?.name||(loadingMeta?'Loading collection…':'Collection unavailable')}</Typography>
    {selectedCategory?.description&&<Typography color="text.secondary">{selectedCategory.description}</Typography>}
   </Box>
-  <Stack direction="row" spacing={1} useFlexGap sx={{justifyContent:"center",flexWrap:"wrap",mb:4}}>
-   <Button variant={route==='/shop'?'contained':'outlined'} href="#/shop">All</Button>
-   {collections.map(c=><Button key={c.slug} variant={route==='/shop/'+c.slug?'contained':'outlined'} href={'#/shop/'+c.slug}>{c.name}</Button>)}
+  <Stack direction="row" spacing={1} sx={{mb:4,overflowX:'auto',pb:0.5,scrollbarWidth:'none','&::-webkit-scrollbar':{display:'none'},justifyContent:{md:'safe center'}}}>
+   <Button variant={route==='/shop'?'contained':'outlined'} href="#/shop" sx={{flexShrink:0,borderRadius:999,px:2.5}}>All</Button>
+   {collections.map(c=><Button key={c.slug} variant={route==='/shop/'+c.slug?'contained':'outlined'} href={'#/shop/'+c.slug} sx={{flexShrink:0,borderRadius:999,px:2.5}}>{c.name}</Button>)}
   </Stack>
   {!loadingMeta&&route!=='/shop'&&!selectedCategory?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">This collection is no longer available. <a href="#/shop">Browse all collections</a></Typography></Paper>:<>
    <ProductGrid products={items} categories={collections} loading={loading||loadingMeta}/>
@@ -223,12 +232,12 @@ function ShopPage({route,collections,loadingMeta,selectedCategory}:{route:string
 function ProductGrid({products,categories,loading}:{products:Product[];categories:Category[];loading:boolean}){
  if(loading)return <Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary">Loading collection…</Typography></Paper>;
  if(!products.length)return <Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography variant="h6" gutterBottom>New pieces coming soon</Typography><Typography color="text.secondary">Explore our collections again soon.</Typography></Paper>;
- return <Grid container spacing={3} sx={{textAlign:"left"}}>{products.map(p=><Grid size={{xs:12,sm:6,md:4}} key={p._id}>
+ return <Grid container spacing={{xs:1.5,md:3}} sx={{textAlign:"left"}}>{products.map(p=><Grid size={{xs:6,sm:6,md:3}} key={p._id}>
   <Card component="a" href={'#/product/'+p._id} sx={{display:'block',textDecoration:'none',color:'inherit',height:'100%',overflow:'visible','& img':{transition:'transform 0.35s'},'&:hover img':{transform:'scale(1.04)'}}}>
    <CardMedia component="img" image={p.images[0]} alt={p.name} loading="lazy" sx={{aspectRatio:'3/4',objectFit:'cover',bgcolor:'#dfcdb8'}}/>
-   <CardContent>
+   <CardContent sx={{p:{xs:1.25,sm:2}}}>
     <Typography variant="caption" color="text.secondary">{categories.find(c=>c._id===p.category)?.name}</Typography>
-    <Typography variant="h6" sx={{fontFamily:'Georgia, serif',my:0.5}}>{p.name}</Typography>
+    <Typography variant="h6" sx={{fontFamily:'Georgia, serif',my:0.5,fontSize:{xs:'0.95rem',sm:'1.25rem'}}}>{p.name}</Typography>
     <Typography variant="subtitle1" sx={{fontWeight:600}}>{money(p.pricePaise)}</Typography>
     {p.variants.every(v=>v.stock===0)&&<Typography variant="caption" color="text.secondary">Sold out</Typography>}
    </CardContent>
@@ -277,7 +286,7 @@ function Bag({products,bag,setBag,shipping}:{products:Product[];bag:BagItem[];se
   {!rows.length?<Paper variant="outlined" sx={{p:5,textAlign:'center'}}><Typography color="text.secondary" sx={{mb:2}}>Your bag is empty.</Typography><Button variant="contained" href="#/shop">Explore collections</Button></Paper>:<Stack spacing={2}>
    {rows.map(r=><Paper key={r.productId+r.size} variant="outlined" sx={{p:2}}>
     <Stack direction="row" spacing={2.5} sx={{alignItems:"center"}}>
-     {r.p&&<Box component="a" href={'#/product/'+r.productId} sx={{flexShrink:0,display:'block','& img':{transition:'transform 0.35s'},'&:hover img':{transform:'scale(1.06)'}}}><Box component="img" src={r.p.images[0]} alt={r.p.name} sx={{width:100,height:130,objectFit:'cover',display:'block'}}/></Box>}
+     {r.p&&<Box component="a" href={'#/product/'+r.productId} sx={{flexShrink:0,display:'block','& img':{transition:'transform 0.35s'},'&:hover img':{transform:'scale(1.06)'}}}><Box component="img" src={r.p.images[0]} alt={r.p.name} sx={{width:{xs:80,sm:100},height:{xs:104,sm:130},objectFit:'cover',display:'block'}}/></Box>}
      <Box sx={{flex:1}}>
       <Typography variant="subtitle1" component="a" href={'#/product/'+r.productId} sx={{fontWeight:600,textDecoration:'none',color:'inherit','&:hover':{color:'secondary.main'}}}>{r.p?.name||'Product unavailable'}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{mb:1.5}}>Size {r.size} · {r.p?money(r.p.pricePaise):'Unavailable'}</Typography>
@@ -297,7 +306,7 @@ function Bag({products,bag,setBag,shipping}:{products:Product[];bag:BagItem[];se
     <Stack direction="row" sx={{justifyContent:"space-between"}}><Typography variant="h6">Total</Typography><Typography variant="h6">{money(subtotal+shipping)}</Typography></Stack>
    </Stack>
    <Divider sx={{mb:2}}/>
-   {valid?<Box><Button variant="contained" size="large" href="#/checkout">Proceed to checkout →</Button></Box>:<Alert severity="error">Update unavailable items before checkout.</Alert>}
+   {valid?<Box><Button variant="contained" size="large" href="#/checkout" sx={{width:{xs:'100%',sm:'auto'}}}>Proceed to checkout →</Button></Box>:<Alert severity="error">Update unavailable items before checkout.</Alert>}
   </Stack>}
  </Container>;
 }

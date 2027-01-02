@@ -15,7 +15,15 @@ const versionSchema=z.number().int().min(0);
 const defaults=[
  {slug:'open-jodhpuri',name:'Open Jodhpuri',description:'Royal tailoring, reimagined.',image:'/images/open-jodhpuri.webp',displayOrder:10},
  {slug:'indo-western',name:'Indo-Western',description:'Tradition meets contemporary style.',image:'/images/indo-western.webp',displayOrder:20},
- {slug:'celebrity-inspired',name:'Celebrity Inspired',description:'Statement looks for special occasions.',image:'/images/celebrity-inspired.webp',displayOrder:30}
+ {slug:'celebrity-inspired',name:'Celebrity Inspired',description:'Statement looks for special occasions.',image:'/images/celebrity-inspired.webp',displayOrder:30},
+ {slug:'royal-sherwanis',name:'Royal Sherwanis',description:'Regal wedding sherwanis with classic craftsmanship.',image:'/images/open-jodhpuri.webp',displayOrder:40},
+ {slug:'kurta-sets',name:'Kurta Sets',description:'Effortless festive kurtas tailored for comfort and poise.',image:'/images/indo-western.webp',displayOrder:50},
+ {slug:'nehru-jackets',name:'Nehru Jackets',description:'Crisp waistcoats to elevate any celebration.',image:'/images/celebrity-inspired.webp',displayOrder:60},
+ {slug:'bandhgala-suits',name:'Bandhgala Suits',description:'Classic closed-neck tailoring for formal evenings.',image:'/images/open-jodhpuri.webp',displayOrder:70},
+ {slug:'achkan-sets',name:'Achkan Sets',description:'Heritage knee-length silhouettes for grand weddings.',image:'/images/indo-western.webp',displayOrder:80},
+ {slug:'pathani-suits',name:'Pathani Suits',description:'Relaxed, bold-shouldered festive ensembles.',image:'/images/celebrity-inspired.webp',displayOrder:90},
+ {slug:'tuxedo-jodhpuri',name:'Tuxedo Jodhpuri',description:'Modern fusion of tuxedo lapels and Indian tailoring.',image:'/images/open-jodhpuri.webp',displayOrder:100},
+ {slug:'festive-blazers',name:'Festive Blazers',description:'Embroidered statement blazers for sangeet nights.',image:'/images/indo-western.webp',displayOrder:110}
 ];
 const ignoreDuplicate=async promise=>{try{await promise}catch(e){if(e.code!==11000)throw e}};
 export async function migrateCategories(repo){
